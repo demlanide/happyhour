@@ -5,7 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef } from "react";
 
 export type MapPin = {
-  id: number;
+  id: string;
   lat: number;
   lng: number;
   label: string;
@@ -26,8 +26,8 @@ export default function MapView({
   followSelection = true,
 }: {
   pins: MapPin[];
-  selectedId?: number | null;
-  onSelect?: (id: number) => void;
+  selectedId?: string | null;
+  onSelect?: (id: string) => void;
   /** When set, clicking an empty spot on the map reports its coordinates (used by the add-venue form). */
   onPick?: (pos: { lat: number; lng: number }) => void;
   userPos?: { lat: number; lng: number } | null;

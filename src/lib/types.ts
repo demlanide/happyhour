@@ -10,7 +10,7 @@ export type DealInput = {
   untilClose: boolean;
 };
 
-export type Deal = DealInput & { id: number; venueId: number };
+export type Deal = DealInput & { id: string; venueId: string };
 
 export type VenueInput = {
   name: string;
@@ -26,7 +26,7 @@ export type VenueInput = {
 };
 
 export type Venue = {
-  id: number;
+  id: string;
   name: string;
   address: string;
   lat: number;

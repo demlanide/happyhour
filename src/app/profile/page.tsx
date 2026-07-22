@@ -66,7 +66,7 @@ export default function ProfilePage() {
           <input
             value={value}
             onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Nikolay"
+            placeholder="e.g. HappyHourHopper"
             className="h-12 flex-1 rounded-2xl bg-cream px-4 text-[15px] outline-none ring-1 ring-black/[0.06] focus:ring-2 focus:ring-ink/25"
           />
           <button

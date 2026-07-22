@@ -52,8 +52,8 @@ type AppState = {
   authEnabled: boolean;
   user: AuthUser | null;
 
-  favorites: Set<number>;
-  toggleFavorite: (id: number) => void;
+  favorites: Set<string>;
+  toggleFavorite: (id: string) => void;
   favoritesOnly: boolean;
   setFavoritesOnly: (v: boolean) => void;
 
@@ -73,11 +73,11 @@ type AppState = {
   liveRows: Row[];
   upcomingRows: Row[];
 
-  openVenueId: number | null;
-  setOpenVenueId: (id: number | null) => void;
+  openVenueId: string | null;
+  setOpenVenueId: (id: string | null) => void;
 
-  like: (venueId: number) => Promise<void>;
-  report: (venueId: number, reason: string) => Promise<void>;
+  like: (venueId: string) => Promise<void>;
+  report: (venueId: string, reason: string) => Promise<void>;
   addVenue: (input: Omit<VenueInput, "deviceId">) => Promise<Venue>;
 
   toast: Toast | null;
@@ -94,10 +94,11 @@ export function useApp(): AppState {
   return v;
 }
 
-function loadFavorites(): Set<number> {
+function loadFavorites(): Set<string> {
   try {
     const raw = localStorage.getItem("hh:favorites");
-    return new Set(raw ? (JSON.parse(raw) as number[]) : []);
+    // Ids were numbers in the SQLite era — coerce anything stored to strings.
+    return new Set(raw ? (JSON.parse(raw) as (string | number)[]).map(String) : []);
   } catch {
     return new Set();
   }
@@ -125,13 +126,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [deviceId, setDeviceId] = useState("");
   const [nickname, setNicknameState] = useState("");
-  const [favorites, setFavorites] = useState<Set<number>>(new Set());
+  const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [when, setWhen] = useState<When>({ type: "now" });
   const [search, setSearch] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null);
-  const [openVenueId, setOpenVenueId] = useState<number | null>(null);
+  const [openVenueId, setOpenVenueId] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [minuteTick, setMinuteTick] = useState<Date>(() => new Date());
   const [authEnabled, setAuthEnabled] = useState(false);
@@ -221,7 +222,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem("hh:nickname", n);
   }, []);
 
-  const toggleFavorite = useCallback((id: number) => {
+  const toggleFavorite = useCallback((id: string) => {
     setFavorites((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -300,7 +301,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [rows, isDayMode, effectiveAt]);
 
   const like = useCallback(
-    async (venueId: number) => {
+    async (venueId: string) => {
       // Optimistic toggle, revert on failure.
       let prevSnapshot: Venue[] = [];
       setVenues((prev) => {
@@ -337,7 +338,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const report = useCallback(
-    async (venueId: number, reason: string) => {
+    async (venueId: string, reason: string) => {
       try {
         const res = await fetch(`/api/venues/${venueId}/report`, {
           method: "POST",

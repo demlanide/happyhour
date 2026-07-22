@@ -34,7 +34,9 @@ export default function VenuePhoto({
       />
     );
   }
-  const g = GRADIENTS[venue.id % GRADIENTS.length];
+  let hash = 0;
+  for (let i = 0; i < venue.id.length; i++) hash = (hash * 31 + venue.id.charCodeAt(i)) >>> 0;
+  const g = GRADIENTS[hash % GRADIENTS.length];
   const emoji = venue.tags.length > 0 ? tagEmoji(venue.tags[0]) : "🍸";
   return (
     <div

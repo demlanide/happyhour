@@ -24,7 +24,7 @@ export default function MapPage() {
   } = useApp();
   // Map selection only highlights the pin and syncs the card rail;
   // tapping a card is what opens the full venue sheet.
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [liveOnly, setLiveOnly] = useState(true);
   const [topRated, setTopRated] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);

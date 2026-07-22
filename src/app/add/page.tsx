@@ -145,7 +145,7 @@ export default function AddPage() {
   }
 
   const pins: MapPin[] = pos
-    ? [{ id: 1, lat: pos.lat, lng: pos.lng, name: name || "New spot", label: name || "📍 New spot", live: true }]
+    ? [{ id: "new", lat: pos.lat, lng: pos.lng, name: name || "New spot", label: name || "📍 New spot", live: true }]
     : [];
 
   return (
@@ -372,7 +372,7 @@ export default function AddPage() {
         <input
           value={author}
           onChange={(e) => setAuthor(e.target.value)}
-          placeholder="e.g. Nikolay"
+          placeholder="e.g. HappyHourHopper"
           className="input"
         />
       </Field>

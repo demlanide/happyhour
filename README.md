@@ -17,11 +17,19 @@ Mobile-first web app that also works great on desktop (list + map split view).
 ## Stack
 
 - [Next.js](https://nextjs.org) (App Router, TypeScript, Tailwind CSS v4)
-- SQLite via `better-sqlite3` (file lives in `data/happyhour.db`, auto-created and seeded with Toronto sample venues on first run)
+- MongoDB (official driver; collection `app`, auto-seeded with Toronto sample venues on first run)
 - MapLibre GL JS + [OpenFreeMap](https://openfreemap.org) tiles (no API key needed)
 - Address lookup via OpenStreetMap Nominatim (client-side, optional)
 
 ## Run
+
+Needs a MongoDB to connect to. Locally the easiest is Docker:
+
+```bash
+docker run -d --name happyhour-mongo -p 27017:27017 -v happyhour-mongo-data:/data/db mongo:7
+```
+
+Then:
 
 ```bash
 npm install
@@ -35,7 +43,7 @@ npm run build
 npm start
 ```
 
-> Note: the SQLite storage needs a persistent filesystem, so deploy to a host with a disk (VPS, Fly.io, Railway, …). To reset the data, delete `data/happyhour.db`.
+Connection is configured via `MONGODB_URI` / `MONGODB_DB` in `.env.local` (defaults: `mongodb://localhost:27017` / `happyhour`). For deployment, point `MONGODB_URI` at your cluster (e.g. MongoDB Atlas) — no persistent disk needed on the app host. To reset local data: `mongosh --eval 'db.getSiblingDB("happyhour").dropDatabase()'`.
 
 ## API
 
