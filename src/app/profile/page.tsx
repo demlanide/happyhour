@@ -7,12 +7,11 @@ import VenueCard from "@/components/VenueCard";
 import { useApp } from "@/state/AppContext";
 
 export default function ProfilePage() {
-  const { ready, nickname, setNickname, rows, venues, favorites, showToast, authEnabled, user } =
-    useApp();
+  const { ready, nickname, setNickname, rows, venues, showToast, authEnabled, user } = useApp();
   const [name, setName] = useState<string | null>(null);
 
   const myRows = useMemo(() => rows.filter((r) => r.venue.mine), [rows]);
-  const favRows = useMemo(() => rows.filter((r) => favorites.has(r.venue.id)), [rows, favorites]);
+  const favRows = useMemo(() => rows.filter((r) => r.venue.likedByMe), [rows]);
   const likesGiven = useMemo(() => venues.filter((v) => v.likedByMe).length, [venues]);
 
   if (!ready) return null;
@@ -58,43 +57,42 @@ export default function ProfilePage() {
           </div>
         ))}
 
-      <div className="rounded-3xl bg-card p-5 ring-1 ring-black/[0.04]">
-        <span className="mb-1.5 block text-[13px] font-semibold text-ink-soft">
-          Your name — shown next to spots you add
-        </span>
-        <div className="flex gap-2">
-          <input
-            value={value}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. HappyHourHopper"
-            className="h-12 flex-1 rounded-2xl bg-cream px-4 text-[15px] outline-none ring-1 ring-black/[0.06] focus:ring-2 focus:ring-ink/25"
-          />
-          <button
-            onClick={() => {
-              setNickname(value.trim());
-              showToast("Saved");
-            }}
-            className="rounded-2xl bg-ink px-5 text-sm font-semibold text-white"
-          >
-            Save
-          </button>
+      {user && (
+        <div className="rounded-3xl bg-card p-5 ring-1 ring-black/[0.04]">
+          <span className="mb-1.5 block text-[13px] font-semibold text-ink-soft">
+            Your name — shown next to spots you add
+          </span>
+          <div className="flex gap-2">
+            <input
+              value={value}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. HappyHourHopper"
+              className="h-12 flex-1 rounded-2xl bg-cream px-4 text-[15px] outline-none ring-1 ring-black/[0.06] focus:ring-2 focus:ring-ink/25"
+            />
+            <button
+              onClick={() => {
+                setNickname(value.trim());
+                showToast("Saved");
+              }}
+              className="rounded-2xl bg-accent px-5 text-sm font-semibold text-white"
+            >
+              Save
+            </button>
+          </div>
+          <div className="mt-4 flex gap-6 text-sm text-ink-soft">
+            <span>
+              <b className="text-ink">{myRows.length}</b> spot{myRows.length === 1 ? "" : "s"} added
+            </span>
+            <span>
+              <b className="text-ink">{likesGiven}</b> saved spot{likesGiven === 1 ? "" : "s"}
+            </span>
+          </div>
         </div>
-        <div className="mt-4 flex gap-6 text-sm text-ink-soft">
-          <span>
-            <b className="text-ink">{myRows.length}</b> spot{myRows.length === 1 ? "" : "s"} added
-          </span>
-          <span>
-            <b className="text-ink">{likesGiven}</b> like{likesGiven === 1 ? "" : "s"} given
-          </span>
-          <span>
-            <b className="text-ink">{favorites.size}</b> saved
-          </span>
-        </div>
-      </div>
+      )}
 
       {myRows.length > 0 && (
         <section>
-          <h2 className="font-serif px-1 pb-2 text-[15px] font-semibold uppercase tracking-[0.18em]">
+          <h2 className="font-serif px-1 pb-2 text-[17px] font-bold">
             Your spots
           </h2>
           <div className="space-y-3">
@@ -107,7 +105,7 @@ export default function ProfilePage() {
 
       {favRows.length > 0 && (
         <section>
-          <h2 className="font-serif px-1 pb-2 text-[15px] font-semibold uppercase tracking-[0.18em]">
+          <h2 className="font-serif px-1 pb-2 text-[17px] font-bold">
             Saved
           </h2>
           <div className="space-y-3">

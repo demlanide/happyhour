@@ -1,15 +1,19 @@
 @import "tailwindcss";
 
 :root {
-  --cream: #f4f2ec;
+  --cream: #eceae5;
   --card: #ffffff;
-  --ink: #1b2440;
-  --ink-soft: #6b7186;
-  --line: #e6e2d8;
+  --ink: #1f2124;
+  --ink-soft: #7a7e87;
+  --line: #e0ddd6;
   --live: #1e7a4a;
-  --live-soft: #e2f2e8;
-  --ending: #e0607e;
-  --gold: #d9a441;
+  --live-soft: #dff0e2;
+  --ending: #cf3f66;
+  --rose-soft: #fadce3;
+  --gold: #e0a33c;
+  --gold-soft: #f6e3b4;
+  --accent: #4a7dfb;
+  --accent-soft: #dce5fb;
 }
 
 @theme inline {
@@ -21,9 +25,12 @@
   --color-live: var(--live);
   --color-live-soft: var(--live-soft);
   --color-ending: var(--ending);
+  --color-rose-soft: var(--rose-soft);
   --color-gold: var(--gold);
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-fraunces), ui-serif, Georgia, serif;
+  --color-gold-soft: var(--gold-soft);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
 }
 
 html {
@@ -33,18 +40,20 @@ html {
 body {
   background: var(--cream);
   color: var(--ink);
-  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Headings used to be a serif; the class now just tightens the modern sans. */
 .font-serif {
-  font-family: var(--font-fraunces), ui-serif, Georgia, serif;
+  font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.02em;
 }
 
 .input {
   height: 3rem;
   width: 100%;
-  border-radius: 1rem;
+  border-radius: 1.25rem;
   background: var(--card);
   padding: 0 1rem;
   font-size: 15px;
@@ -104,12 +113,12 @@ body {
   vertical-align: 1px;
 }
 .hh-pin--selected {
-  background: var(--ending);
-  border-color: var(--ending);
+  background: var(--accent);
+  border-color: var(--accent);
   color: #fff;
   white-space: normal;
   z-index: 30;
-  box-shadow: 0 6px 18px rgba(224, 96, 126, 0.45);
+  box-shadow: 0 6px 18px rgba(74, 125, 251, 0.45);
 }
 .hh-pin--selected::before {
   background: #fff;
@@ -118,6 +127,22 @@ body {
   display: block;
   font-family: var(--font-fraunces), Georgia, serif;
   font-size: 13px;
+}
+
+.hh-cluster {
+  padding: 9px 15px;
+  border-radius: 9999px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(31, 33, 36, 0.35);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.hh-cluster:hover {
+  transform: scale(1.07);
 }
 
 .hh-user-dot {

@@ -1,5 +1,4 @@
 import { MongoClient, ObjectId, type Collection, type Db } from "mongodb";
-import { SEED_VENUES } from "./seed";
 import type { Deal, DealInput, Venue, VenueInput } from "./types";
 
 /** Venues with at least this many reports are hidden from listings (except from their author). */
@@ -35,9 +34,7 @@ async function getDb(): Promise<Db> {
   if (!g._hhMongo) {
     g._hhMongo = (async () => {
       const client = await new MongoClient(URI).connect();
-      const db = client.db(DB_NAME);
-      await seedIfEmpty(db.collection<VenueDoc>("app"));
-      return db;
+      return client.db(DB_NAME);
     })();
     g._hhMongo.catch(() => {
       g._hhMongo = undefined;
@@ -48,30 +45,6 @@ async function getDb(): Promise<Db> {
 
 async function venuesCol(): Promise<Collection<VenueDoc>> {
   return (await getDb()).collection<VenueDoc>("app");
-}
-
-async function seedIfEmpty(col: Collection<VenueDoc>) {
-  if ((await col.estimatedDocumentCount()) > 0) return;
-  await col.insertMany(
-    SEED_VENUES.map((v) => ({
-      _id: new ObjectId(),
-      name: v.name,
-      address: v.address,
-      lat: v.lat,
-      lng: v.lng,
-      tags: v.tags,
-      priceLevel: v.priceLevel,
-      photoUrl: null,
-      rating: v.rating,
-      addedBy: "happyhour team",
-      addedByImage: null,
-      actor: "seed",
-      createdAt: new Date(),
-      deals: v.deals,
-      likes: [],
-      reports: [],
-    }))
-  );
 }
 
 function toVenue(doc: VenueDoc, actor: string): Venue {

@@ -20,8 +20,8 @@ export default function TagStrip() {
             onClick={() => toggleTag(t.name)}
             className={`flex shrink-0 items-center gap-2 rounded-2xl px-4 py-2.5 text-[15px] font-medium ring-1 transition ${
               selected
-                ? "bg-ink text-white ring-ink"
-                : "bg-card text-ink ring-black/[0.05] hover:bg-white"
+                ? "bg-accent text-white ring-accent"
+                : "bg-card text-ink ring-transparent shadow-[0_1px_3px_rgba(31,33,36,0.05)] hover:bg-white"
             }`}
           >
             <span aria-hidden>{t.emoji}</span>

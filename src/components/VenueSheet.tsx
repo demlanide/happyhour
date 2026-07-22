@@ -24,8 +24,6 @@ export default function VenueSheet() {
     venues,
     openVenueId,
     setOpenVenueId,
-    favorites,
-    toggleFavorite,
     like,
     report,
     userPos,
@@ -46,12 +44,6 @@ export default function VenueSheet() {
   const distance = userPos
     ? formatDistance(distanceKm(userPos.lat, userPos.lng, venue.lat, venue.lng))
     : null;
-
-  const isFav = favorites.has(venue.id);
-  const added = new Date(venue.createdAt);
-  const addedLabel = Number.isNaN(added.getTime())
-    ? ""
-    : added.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
   const share = async () => {
     const url = `${window.location.origin}/?venue=${venue.id}`;
@@ -91,7 +83,7 @@ export default function VenueSheet() {
           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-ink-soft">
             {venue.rating != null ? (
               <>
-                <span className="text-ending">★</span>
+                <span className="text-gold">★</span>
                 <span className="font-medium text-ink">{venue.rating.toFixed(1)}</span>
               </>
             ) : (
@@ -122,22 +114,7 @@ export default function VenueSheet() {
             }`}
           >
             <span aria-hidden>{venue.likedByMe ? "♥" : "♡"}</span>
-            {venue.likeCount}
-          </button>
-          <button
-            onClick={() => {
-              toggleFavorite(venue.id);
-              showToast(isFav ? "Removed from favorites" : "Saved to favorites");
-            }}
-            aria-pressed={isFav}
-            className={`flex flex-1 items-center justify-center gap-2 rounded-2xl px-3 py-3 text-[15px] font-semibold ring-1 transition ${
-              isFav ? "bg-ink text-white ring-ink" : "bg-cream ring-black/[0.06] hover:bg-white"
-            }`}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill={isFav ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
-              <path d="M6 3h12v18l-6-4.5L6 21V3Z" />
-            </svg>
-            Save
+            {venue.likedByMe ? "Saved" : "Save"} · {venue.likeCount}
           </button>
           <button
             onClick={() => void share()}
@@ -160,7 +137,7 @@ export default function VenueSheet() {
                 <div className="flex items-start justify-between gap-3">
                   <p className="text-[15px] font-medium leading-snug">{deal.description}</p>
                   {live && (
-                    <span className="shrink-0 rounded-full bg-live px-2.5 py-1 text-[11px] font-bold text-white">
+                    <span className="shrink-0 rounded-full bg-live-soft px-2.5 py-1 text-[11px] font-bold text-live">
                       Live
                     </span>
                   )}
@@ -200,23 +177,9 @@ export default function VenueSheet() {
           </a>
         )}
 
-        {/* Provenance + report */}
+        {/* Report */}
         <div className="flex items-center justify-between border-t border-line pt-4 text-[13px] text-ink-soft">
-          <span className="flex items-center gap-2">
-            {venue.addedByImage && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={venue.addedByImage}
-                alt=""
-                referrerPolicy="no-referrer"
-                className="h-5 w-5 rounded-full"
-              />
-            )}
-            <span>
-              Added by <span className="font-semibold text-ink">{venue.addedBy}</span>
-              {addedLabel && ` · ${addedLabel}`}
-            </span>
-          </span>
+          <span>Something off about this listing?</span>
           {venue.reportedByMe ? (
             <span className="font-medium">Reported ✓</span>
           ) : (
@@ -237,7 +200,7 @@ export default function VenueSheet() {
                   void report(venue.id, r);
                   setReportOpen(false);
                 }}
-                className="block w-full rounded-xl bg-white px-4 py-3 text-left text-[14px] font-medium ring-1 ring-black/[0.04] transition hover:bg-ink hover:text-white"
+                className="block w-full rounded-xl bg-white px-4 py-3 text-left text-[14px] font-medium ring-1 ring-black/[0.04] transition hover:bg-accent hover:text-white"
               >
                 {r}
               </button>

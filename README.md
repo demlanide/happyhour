@@ -17,7 +17,7 @@ Mobile-first web app that also works great on desktop (list + map split view).
 ## Stack
 
 - [Next.js](https://nextjs.org) (App Router, TypeScript, Tailwind CSS v4)
-- MongoDB (official driver; collection `app`, auto-seeded with Toronto sample venues on first run)
+- MongoDB (official driver; collection `app`). Fill it with real Vancouver-area venues via the importers: `node scripts/import-happyhourvancouver.mjs` and `node scripts/import-hpyhr.mjs`
 - MapLibre GL JS + [OpenFreeMap](https://openfreemap.org) tiles (no API key needed)
 - Address lookup via OpenStreetMap Nominatim (client-side, optional)
 

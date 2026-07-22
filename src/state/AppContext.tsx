@@ -52,8 +52,7 @@ type AppState = {
   authEnabled: boolean;
   user: AuthUser | null;
 
-  favorites: Set<string>;
-  toggleFavorite: (id: string) => void;
+  /** Show only venues the user has liked (a like doubles as "saved"). */
   favoritesOnly: boolean;
   setFavoritesOnly: (v: boolean) => void;
 
@@ -68,6 +67,8 @@ type AppState = {
   toggleTag: (t: string) => void;
 
   userPos: { lat: number; lng: number } | null;
+  /** City name resolved from the user's location; null until known. */
+  city: string | null;
 
   rows: Row[];
   liveRows: Row[];
@@ -94,16 +95,6 @@ export function useApp(): AppState {
   return v;
 }
 
-function loadFavorites(): Set<string> {
-  try {
-    const raw = localStorage.getItem("hh:favorites");
-    // Ids were numbers in the SQLite era — coerce anything stored to strings.
-    return new Set(raw ? (JSON.parse(raw) as (string | number)[]).map(String) : []);
-  } catch {
-    return new Set();
-  }
-}
-
 export function ymd(d: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
@@ -126,12 +117,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [deviceId, setDeviceId] = useState("");
   const [nickname, setNicknameState] = useState("");
-  const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [when, setWhen] = useState<When>({ type: "now" });
   const [search, setSearch] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null);
+  const [city, setCity] = useState<string | null>(null);
   const [openVenueId, setOpenVenueId] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [minuteTick, setMinuteTick] = useState<Date>(() => new Date());
@@ -149,7 +140,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       setDeviceId(id);
       setNicknameState(localStorage.getItem("hh:nickname") ?? "");
-      setFavorites(loadFavorites());
+      const cachedCity = JSON.parse(localStorage.getItem("hh:city") ?? "null") as {
+        city?: string;
+      } | null;
+      if (cachedCity?.city) setCity(cachedCity.city);
     } catch {
       // Storage unavailable (private mode etc.) — still let the app render.
       setDeviceId(makeDeviceId());
@@ -182,6 +176,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch {}
     })();
   }, []);
+
+  // Resolve the city name from the user's location (shown even where we have no venues yet).
+  useEffect(() => {
+    if (!userPos) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const cached = JSON.parse(localStorage.getItem("hh:city") ?? "null") as {
+          lat: number;
+          lng: number;
+          city: string;
+        } | null;
+        if (cached && distanceKm(cached.lat, cached.lng, userPos.lat, userPos.lng) < 15) {
+          setCity(cached.city);
+          return;
+        }
+      } catch {}
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=en&zoom=10&lat=${userPos.lat}&lon=${userPos.lng}`,
+          { headers: { Accept: "application/json" } }
+        );
+        const data = (await res.json()) as {
+          name?: string;
+          address?: Record<string, string>;
+        };
+        const a = data.address ?? {};
+        const name =
+          a.city ?? a.town ?? a.village ?? a.municipality ?? a.county ?? data.name ?? null;
+        if (name && !cancelled) {
+          setCity(name);
+          try {
+            localStorage.setItem("hh:city", JSON.stringify({ ...userPos, city: name }));
+          } catch {}
+        }
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userPos]);
 
   // Recompute "live" statuses every 30s.
   useEffect(() => {
@@ -222,16 +257,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem("hh:nickname", n);
   }, []);
 
-  const toggleFavorite = useCallback((id: string) => {
-    setFavorites((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      localStorage.setItem("hh:favorites", JSON.stringify([...next]));
-      return next;
-    });
-  }, []);
-
   const showToast = useCallback((text: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     const t = { id: Date.now(), text };
@@ -254,7 +279,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const q = search.trim().toLowerCase();
     const out: Row[] = [];
     for (const venue of venues) {
-      if (favoritesOnly && !favorites.has(venue.id)) continue;
+      if (favoritesOnly && !venue.likedByMe) continue;
       if (selectedTags.length > 0 && !selectedTags.some((t) => venue.tags.includes(t))) continue;
       if (q) {
         const hay = [venue.name, venue.address, ...venue.tags, ...venue.deals.map((d) => d.description)]
@@ -269,7 +294,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       out.push({ venue, status, distance });
     }
     return out;
-  }, [venues, favoritesOnly, favorites, selectedTags, search, isDayMode, when, effectiveAt, userPos]);
+  }, [venues, favoritesOnly, selectedTags, search, isDayMode, when, effectiveAt, userPos]);
 
   const liveRows = useMemo(() => {
     const kind = isDayMode ? "day" : "live";
@@ -385,8 +410,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setNickname,
     authEnabled,
     user,
-    favorites,
-    toggleFavorite,
     favoritesOnly,
     setFavoritesOnly,
     when,
@@ -398,6 +421,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     selectedTags,
     toggleTag,
     userPos,
+    city,
     rows,
     liveRows,
     upcomingRows,

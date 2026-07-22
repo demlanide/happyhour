@@ -22,7 +22,7 @@ export default function BottomNav() {
               key={href}
               href={href}
               className={`flex min-w-[64px] flex-col items-center gap-0.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
-                active ? "text-gold" : "text-ink-soft hover:text-ink"
+                active ? "text-accent" : "text-ink-soft hover:text-ink"
               }`}
             >
               <Icon active={active} />

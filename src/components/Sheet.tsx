@@ -36,9 +36,9 @@ export default function Sheet({
         onClick={onClose}
         aria-hidden
       />
-      <div className="relative z-10 max-h-[88vh] w-full overflow-y-auto rounded-t-3xl bg-card pb-safe shadow-2xl sm:max-h-[85vh] sm:w-[520px] sm:rounded-3xl">
+      <div className="relative z-10 max-h-[88vh] w-full overflow-y-auto rounded-t-[28px] bg-card pb-safe shadow-2xl sm:max-h-[85vh] sm:w-[520px] sm:rounded-[32px]">
         {(title || action) && (
-          <div className="sticky top-0 z-10 flex items-center justify-between rounded-t-3xl bg-card/95 px-5 pb-3 pt-4 backdrop-blur">
+          <div className="sticky top-0 z-10 flex items-center justify-between rounded-t-[28px] bg-card/95 px-5 pb-3 pt-4 backdrop-blur">
             <h2 className="text-xl font-bold">{title}</h2>
             {action ?? (
               <button onClick={onClose} className="text-base font-semibold text-ink">

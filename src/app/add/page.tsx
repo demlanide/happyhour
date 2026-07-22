@@ -170,13 +170,13 @@ export default function AddPage() {
             value={address}
             onChange={(e) => setAddress(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && void findAddress()}
-            placeholder="123 Queen St W, Toronto"
+            placeholder="123 Granville St, Vancouver"
             className="input flex-1"
           />
           <button
             onClick={() => void findAddress()}
             disabled={searching}
-            className="shrink-0 rounded-2xl bg-ink px-4 text-sm font-semibold text-white transition disabled:opacity-50"
+            className="shrink-0 rounded-2xl bg-accent px-4 text-sm font-semibold text-white transition disabled:opacity-50"
           >
             {searching ? "…" : "Find"}
           </button>
@@ -246,7 +246,7 @@ export default function AddPage() {
                     onClick={() => toggleDay(di, day)}
                     className={`h-10 w-11 rounded-xl text-[13px] font-bold transition ${
                       deal.days.includes(day)
-                        ? "bg-ink text-white"
+                        ? "bg-accent text-white"
                         : "bg-cream text-ink-soft ring-1 ring-black/[0.06]"
                     }`}
                   >
@@ -331,7 +331,7 @@ export default function AddPage() {
                   )
                 }
                 className={`rounded-2xl px-3 py-2 text-[13px] font-medium ring-1 transition ${
-                  selected ? "bg-ink text-white ring-ink" : "bg-card text-ink ring-black/[0.05]"
+                  selected ? "bg-accent text-white ring-accent" : "bg-card text-ink ring-black/[0.05]"
                 }`}
               >
                 {t.emoji} {t.name}
@@ -349,7 +349,7 @@ export default function AddPage() {
                 key={p}
                 onClick={() => setPriceLevel(p)}
                 className={`h-12 flex-1 rounded-2xl text-[15px] font-bold ring-1 transition ${
-                  priceLevel === p ? "bg-ink text-white ring-ink" : "bg-card ring-black/[0.05]"
+                  priceLevel === p ? "bg-accent text-white ring-accent" : "bg-card ring-black/[0.05]"
                 }`}
               >
                 {"$".repeat(p)}
@@ -386,7 +386,7 @@ export default function AddPage() {
       <button
         onClick={() => void submit()}
         disabled={submitting}
-        className="w-full rounded-2xl bg-ink py-4 text-base font-bold text-white shadow-lg transition hover:opacity-90 disabled:opacity-50"
+        className="w-full rounded-2xl bg-accent py-4 text-base font-bold text-white shadow-lg transition hover:opacity-90 disabled:opacity-50"
       >
         {submitting ? "Adding…" : "Add to the map"}
       </button>

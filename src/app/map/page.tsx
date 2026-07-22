@@ -153,7 +153,7 @@ export default function MapPage() {
                 key={t.name}
                 onClick={() => toggleTag(t.name)}
                 className={`flex items-center gap-2 rounded-2xl px-4 py-2.5 text-[15px] font-medium ring-1 transition ${
-                  selected ? "bg-ink text-white ring-ink" : "bg-cream text-ink ring-black/[0.06]"
+                  selected ? "bg-accent text-white ring-accent" : "bg-cream text-ink ring-black/[0.06]"
                 }`}
               >
                 <span aria-hidden>{t.emoji}</span>
@@ -180,7 +180,7 @@ function Chip({
     <button
       onClick={onClick}
       className={`flex shrink-0 items-center gap-1.5 rounded-2xl px-4 py-2.5 text-[14px] font-semibold shadow-md ring-1 backdrop-blur transition ${
-        active ? "bg-ink text-white ring-ink" : "bg-card/95 text-ink ring-black/[0.05]"
+        active ? "bg-accent text-white ring-accent" : "bg-card/95 text-ink ring-black/[0.05]"
       }`}
     >
       {children}
