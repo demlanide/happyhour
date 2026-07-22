@@ -1,0 +1,414 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { distanceKm } from "@/lib/geo";
+import {
+  dayStart,
+  venueStatusAt,
+  venueStatusOnDay,
+  type VenueStatus,
+} from "@/lib/schedule";
+import type { Venue, VenueInput } from "@/lib/types";
+
+export type When =
+  | { type: "now" }
+  | { type: "day"; date: string } // YYYY-MM-DD, whole-day view
+  | { type: "at"; iso: string }; // specific moment
+
+export type Row = {
+  venue: Venue;
+  status: VenueStatus;
+  distance: number | null;
+};
+
+type Toast = { id: number; text: string };
+
+export type AuthUser = {
+  id: string;
+  name: string | null;
+  email: string | null;
+  image: string | null;
+};
+
+type AppState = {
+  ready: boolean;
+  venues: Venue[];
+  loading: boolean;
+  refresh: () => Promise<void>;
+
+  deviceId: string;
+  nickname: string;
+  setNickname: (n: string) => void;
+
+  /** Google sign-in is configured on the server */
+  authEnabled: boolean;
+  user: AuthUser | null;
+
+  favorites: Set<number>;
+  toggleFavorite: (id: number) => void;
+  favoritesOnly: boolean;
+  setFavoritesOnly: (v: boolean) => void;
+
+  when: When;
+  setWhen: (w: When) => void;
+  effectiveAt: Date;
+  isDayMode: boolean;
+
+  search: string;
+  setSearch: (s: string) => void;
+  selectedTags: string[];
+  toggleTag: (t: string) => void;
+
+  userPos: { lat: number; lng: number } | null;
+
+  rows: Row[];
+  liveRows: Row[];
+  upcomingRows: Row[];
+
+  openVenueId: number | null;
+  setOpenVenueId: (id: number | null) => void;
+
+  like: (venueId: number) => Promise<void>;
+  report: (venueId: number, reason: string) => Promise<void>;
+  addVenue: (input: Omit<VenueInput, "deviceId">) => Promise<Venue>;
+
+  toast: Toast | null;
+  showToast: (text: string) => void;
+
+  minuteTick: Date;
+};
+
+const Ctx = createContext<AppState | null>(null);
+
+export function useApp(): AppState {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useApp outside provider");
+  return v;
+}
+
+function loadFavorites(): Set<number> {
+  try {
+    const raw = localStorage.getItem("hh:favorites");
+    return new Set(raw ? (JSON.parse(raw) as number[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function ymd(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/**
+ * crypto.randomUUID only exists in secure contexts (https / localhost), and phones
+ * on the LAN reach the dev server over plain http://<ip> — fall back to random hex.
+ */
+function makeDeviceId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [venues, setVenues] = useState<Venue[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [deviceId, setDeviceId] = useState("");
+  const [nickname, setNicknameState] = useState("");
+  const [favorites, setFavorites] = useState<Set<number>>(new Set());
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [when, setWhen] = useState<When>({ type: "now" });
+  const [search, setSearch] = useState("");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null);
+  const [openVenueId, setOpenVenueId] = useState<number | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [minuteTick, setMinuteTick] = useState<Date>(() => new Date());
+  const [authEnabled, setAuthEnabled] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Device identity + persisted prefs (client only).
+  useEffect(() => {
+    try {
+      let id = localStorage.getItem("hh:deviceId");
+      if (!id) {
+        id = makeDeviceId();
+        localStorage.setItem("hh:deviceId", id);
+      }
+      setDeviceId(id);
+      setNicknameState(localStorage.getItem("hh:nickname") ?? "");
+      setFavorites(loadFavorites());
+    } catch {
+      // Storage unavailable (private mode etc.) — still let the app render.
+      setDeviceId(makeDeviceId());
+    } finally {
+      setReady(true);
+    }
+  }, []);
+
+  // Auth config + current session.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const [cfgRes, sesRes] = await Promise.all([
+          fetch("/api/config"),
+          fetch("/api/auth/session"),
+        ]);
+        const cfg = (await cfgRes.json()) as { authEnabled?: boolean };
+        setAuthEnabled(!!cfg.authEnabled);
+        const ses = (await sesRes.json().catch(() => null)) as {
+          user?: { id?: string; name?: string | null; email?: string | null; image?: string | null };
+        } | null;
+        if (ses?.user?.id) {
+          setUser({
+            id: ses.user.id,
+            name: ses.user.name ?? null,
+            email: ses.user.email ?? null,
+            image: ses.user.image ?? null,
+          });
+        }
+      } catch {}
+    })();
+  }, []);
+
+  // Recompute "live" statuses every 30s.
+  useEffect(() => {
+    const t = setInterval(() => setMinuteTick(new Date()), 30000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Ask for location once (silently ignore refusal).
+  useEffect(() => {
+    if (!("geolocation" in navigator)) return;
+    navigator.geolocation.getCurrentPosition(
+      (p) => setUserPos({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => {},
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }
+    );
+  }, []);
+
+  const refresh = useCallback(async () => {
+    let id = "";
+    try {
+      id = localStorage.getItem("hh:deviceId") ?? "";
+    } catch {}
+    try {
+      const res = await fetch(`/api/venues?deviceId=${encodeURIComponent(id)}`);
+      const data = (await res.json()) as { venues: Venue[] };
+      setVenues(data.venues);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (ready) void refresh();
+  }, [ready, refresh]);
+
+  const setNickname = useCallback((n: string) => {
+    setNicknameState(n);
+    localStorage.setItem("hh:nickname", n);
+  }, []);
+
+  const toggleFavorite = useCallback((id: number) => {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      localStorage.setItem("hh:favorites", JSON.stringify([...next]));
+      return next;
+    });
+  }, []);
+
+  const showToast = useCallback((text: string) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    const t = { id: Date.now(), text };
+    setToast(t);
+    toastTimer.current = setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  const isDayMode = when.type === "day";
+  const effectiveAt = useMemo(() => {
+    if (when.type === "now") return minuteTick;
+    if (when.type === "at") return new Date(when.iso);
+    return dayStart(new Date(when.date + "T12:00:00"));
+  }, [when, minuteTick]);
+
+  const toggleTag = useCallback((t: string) => {
+    setSelectedTags((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
+  }, []);
+
+  const rows = useMemo<Row[]>(() => {
+    const q = search.trim().toLowerCase();
+    const out: Row[] = [];
+    for (const venue of venues) {
+      if (favoritesOnly && !favorites.has(venue.id)) continue;
+      if (selectedTags.length > 0 && !selectedTags.some((t) => venue.tags.includes(t))) continue;
+      if (q) {
+        const hay = [venue.name, venue.address, ...venue.tags, ...venue.deals.map((d) => d.description)]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      const status = isDayMode
+        ? venueStatusOnDay(venue, dayStart(new Date((when as { date: string }).date + "T12:00:00")))
+        : venueStatusAt(venue, effectiveAt);
+      const distance = userPos ? distanceKm(userPos.lat, userPos.lng, venue.lat, venue.lng) : null;
+      out.push({ venue, status, distance });
+    }
+    return out;
+  }, [venues, favoritesOnly, favorites, selectedTags, search, isDayMode, when, effectiveAt, userPos]);
+
+  const liveRows = useMemo(() => {
+    const kind = isDayMode ? "day" : "live";
+    const list = rows.filter((r) => r.status.kind === kind);
+    list.sort((a, b) => {
+      if (isDayMode) {
+        const sa = a.status.kind === "day" ? a.status.start.getTime() : 0;
+        const sb = b.status.kind === "day" ? b.status.start.getTime() : 0;
+        if (sa !== sb) return sa - sb;
+      }
+      if (a.distance != null && b.distance != null) return a.distance - b.distance;
+      return (b.venue.rating ?? 0) - (a.venue.rating ?? 0);
+    });
+    return list;
+  }, [rows, isDayMode]);
+
+  const upcomingRows = useMemo(() => {
+    if (isDayMode) return [];
+    const horizon = effectiveAt.getTime() + 48 * 3600000;
+    const list = rows.filter(
+      (r) => r.status.kind === "upcoming" && r.status.start.getTime() <= horizon
+    );
+    list.sort((a, b) => {
+      const sa = a.status.kind === "upcoming" ? a.status.start.getTime() : 0;
+      const sb = b.status.kind === "upcoming" ? b.status.start.getTime() : 0;
+      return sa - sb;
+    });
+    return list;
+  }, [rows, isDayMode, effectiveAt]);
+
+  const like = useCallback(
+    async (venueId: number) => {
+      // Optimistic toggle, revert on failure.
+      let prevSnapshot: Venue[] = [];
+      setVenues((prev) => {
+        prevSnapshot = prev;
+        return prev.map((v) =>
+          v.id === venueId
+            ? {
+                ...v,
+                likedByMe: !v.likedByMe,
+                likeCount: v.likeCount + (v.likedByMe ? -1 : 1),
+              }
+            : v
+        );
+      });
+      try {
+        const res = await fetch(`/api/venues/${venueId}/like`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deviceId }),
+        });
+        if (!res.ok) throw new Error();
+        const data = (await res.json()) as { liked: boolean; likeCount: number };
+        setVenues((prev) =>
+          prev.map((v) =>
+            v.id === venueId ? { ...v, likedByMe: data.liked, likeCount: data.likeCount } : v
+          )
+        );
+      } catch {
+        setVenues(prevSnapshot);
+        showToast("Couldn't save your like — try again");
+      }
+    },
+    [deviceId, showToast]
+  );
+
+  const report = useCallback(
+    async (venueId: number, reason: string) => {
+      try {
+        const res = await fetch(`/api/venues/${venueId}/report`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deviceId, reason }),
+        });
+        if (!res.ok) throw new Error();
+        const data = (await res.json()) as { reportCount: number };
+        setVenues((prev) =>
+          prev.map((v) =>
+            v.id === venueId ? { ...v, reportedByMe: true, reportCount: data.reportCount } : v
+          )
+        );
+        showToast("Thanks — we'll take a look");
+      } catch {
+        showToast("Couldn't send the report — try again");
+      }
+    },
+    [deviceId, showToast]
+  );
+
+  const addVenue = useCallback(
+    async (input: Omit<VenueInput, "deviceId">) => {
+      const res = await fetch("/api/venues", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...input, deviceId }),
+      });
+      const data = (await res.json()) as { venue?: Venue; error?: string };
+      if (!res.ok || !data.venue) throw new Error(data.error ?? "Something went wrong");
+      setVenues((prev) => [...prev, data.venue!]);
+      return data.venue;
+    },
+    [deviceId]
+  );
+
+  const value: AppState = {
+    ready,
+    venues,
+    loading,
+    refresh,
+    deviceId,
+    nickname,
+    setNickname,
+    authEnabled,
+    user,
+    favorites,
+    toggleFavorite,
+    favoritesOnly,
+    setFavoritesOnly,
+    when,
+    setWhen,
+    effectiveAt,
+    isDayMode,
+    search,
+    setSearch,
+    selectedTags,
+    toggleTag,
+    userPos,
+    rows,
+    liveRows,
+    upcomingRows,
+    openVenueId,
+    setOpenVenueId,
+    like,
+    report,
+    addVenue,
+    toast,
+    showToast,
+    minuteTick,
+  };
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
