@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Happy hour: бокал мартини на фоне радуги">
+  <defs>
+    <clipPath id="round">
+      <circle cx="32" cy="32" r="32"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#round)">
+    <!-- ночное небо -->
+    <rect width="64" height="64" fill="#2A1B3D"/>
+
+    <!-- радуга: концентрические дуги от нижнего края круга -->
+    <g fill="none" stroke-width="4">
+      <circle cx="32" cy="64" r="42" stroke="#FF5A5F"/>
+      <circle cx="32" cy="64" r="38" stroke="#FF9F1C"/>
+      <circle cx="32" cy="64" r="34" stroke="#FFD93D"/>
+      <circle cx="32" cy="64" r="30" stroke="#3DD68C"/>
+      <circle cx="32" cy="64" r="26" stroke="#3B9EFF"/>
+      <circle cx="32" cy="64" r="22" stroke="#A855F7"/>
+    </g>
+
+    <!-- бокал мартини -->
+    <path d="M15 15 H49 L34 33.5 V45 L44 49 H20 L30 45 V33.5 Z"
+          fill="#FFFFFF" stroke="#2A1B3D" stroke-width="2" stroke-linejoin="round"/>
+
+    <!-- оливка -->
+    <circle cx="32" cy="24" r="3.2" fill="#8FBF3F" stroke="#2A1B3D" stroke-width="1.4"/>
+  </g>
+</svg>
