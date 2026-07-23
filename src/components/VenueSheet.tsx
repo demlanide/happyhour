@@ -9,6 +9,7 @@ import {
 } from "@/lib/schedule";
 import { useApp } from "@/state/AppContext";
 import Sheet from "./Sheet";
+import DealReportButton from "./DealReportButton";
 import VenuePhoto from "./VenuePhoto";
 import { tagEmoji } from "@/lib/tags";
 
@@ -145,6 +146,7 @@ export default function VenueSheet() {
                 <p className="mt-1.5 text-[13px] text-ink-soft">
                   {formatTimeRange(deal)} · {formatDealDays(deal.days)}
                 </p>
+                <DealReportButton venueId={venue.id} dealId={deal.id} />
               </div>
             );
           })}

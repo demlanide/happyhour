@@ -12,6 +12,7 @@ import {
 } from "@/lib/schedule";
 import { SITE_URL } from "@/lib/site";
 import { idFromSlug, venuePath } from "@/lib/slug";
+import DealReportButton from "@/components/DealReportButton";
 
 export const dynamic = "force-dynamic";
 
@@ -117,6 +118,7 @@ export default async function VenuePage({ params }: Props) {
                 <p className="mt-1 text-[13px] text-ink-soft">
                   {formatTimeRange(deal)} · {formatDealDays(deal.days)}
                 </p>
+                <DealReportButton venueId={venue.id} dealId={deal.id} />
               </li>
             );
           })}

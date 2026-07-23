@@ -7,6 +7,7 @@ import { AppProvider } from "@/state/AppContext";
 import BottomNav from "@/components/BottomNav";
 import VenueSheet from "@/components/VenueSheet";
 import Toast from "@/components/Toast";
+import Tracker from "@/components/Tracker";
 
 const jakarta = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
@@ -57,6 +58,7 @@ export default function RootLayout({
             </Script>
           </>
         )}
+        <Tracker />
         <AppProvider>
           {children}
           <VenueSheet />

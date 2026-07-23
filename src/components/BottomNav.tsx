@@ -12,6 +12,7 @@ const items = [
 
 export default function BottomNav() {
   const pathname = usePathname();
+  if (pathname.startsWith("/admin")) return null;
   return (
     <nav className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center pb-safe">
       <div className="pointer-events-auto mb-3 flex items-center gap-1 rounded-full bg-card/90 px-2 py-1.5 shadow-[0_8px_30px_rgba(27,36,64,0.18)] ring-1 ring-black/[0.05] backdrop-blur">

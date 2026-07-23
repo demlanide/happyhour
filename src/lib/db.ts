@@ -145,6 +145,300 @@ export async function toggleLike(
   return { liked: !already, likeCount: doc.likes.length + (already ? -1 : 1) };
 }
 
+// ---------- Deal reports (moderation queue) ----------
+
+export type DealReportResolution = "deal-removed" | "dismissed";
+
+type DealReportDoc = {
+  _id: ObjectId;
+  venueId: ObjectId;
+  venueName: string;
+  dealIndex: number;
+  dealDescription: string;
+  reason: string;
+  comment: string;
+  actor: string;
+  createdAt: Date;
+  status: "open" | "resolved";
+  resolution: DealReportResolution | null;
+  resolvedBy: string | null;
+  resolvedAt: Date | null;
+};
+
+export type DealReport = Omit<DealReportDoc, "_id" | "venueId" | "createdAt" | "resolvedAt"> & {
+  id: string;
+  venueId: string;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+
+async function dealReportsCol(): Promise<Collection<DealReportDoc>> {
+  return (await getDb()).collection<DealReportDoc>("deal_reports");
+}
+
+function toDealReport(doc: DealReportDoc): DealReport {
+  return {
+    ...doc,
+    id: doc._id.toHexString(),
+    venueId: doc.venueId.toHexString(),
+    createdAt: doc.createdAt.toISOString(),
+    resolvedAt: doc.resolvedAt?.toISOString() ?? null,
+  };
+}
+
+/**
+ * Files a moderation request against one deal (`dealId` = `<venueId>-<index>`).
+ * One open report per actor+deal; a repeat updates it. Returns false when the
+ * venue or deal doesn't exist.
+ */
+export async function createDealReport(
+  venueId: string,
+  dealId: string,
+  reason: string,
+  comment: string,
+  actor: string
+): Promise<boolean> {
+  if (!ObjectId.isValid(venueId)) return false;
+  const dealIndex = Number(dealId.slice(venueId.length + 1));
+  if (!dealId.startsWith(`${venueId}-`) || !Number.isInteger(dealIndex) || dealIndex < 0) {
+    return false;
+  }
+  const venue = await (await venuesCol()).findOne(
+    { _id: new ObjectId(venueId) },
+    { projection: { name: 1, deals: 1 } }
+  );
+  const deal = venue?.deals[dealIndex];
+  if (!venue || !deal) return false;
+
+  const col = await dealReportsCol();
+  await col.updateOne(
+    { venueId: venue._id, dealIndex, actor, status: "open" },
+    {
+      $set: {
+        venueName: venue.name,
+        dealDescription: deal.description,
+        reason,
+        comment,
+        createdAt: new Date(),
+      },
+      $setOnInsert: { resolution: null, resolvedBy: null, resolvedAt: null },
+    },
+    { upsert: true }
+  );
+  return true;
+}
+
+export async function listDealReports(): Promise<{ open: DealReport[]; resolved: DealReport[] }> {
+  const col = await dealReportsCol();
+  const [open, resolved] = await Promise.all([
+    col.find({ status: "open" }).sort({ createdAt: -1 }).limit(200).toArray(),
+    col.find({ status: "resolved" }).sort({ resolvedAt: -1 }).limit(30).toArray(),
+  ]);
+  return { open: open.map(toDealReport), resolved: resolved.map(toDealReport) };
+}
+
+export async function countOpenDealReports(): Promise<number> {
+  return (await dealReportsCol()).countDocuments({ status: "open" });
+}
+
+/**
+ * Closes a report. "remove-deal" also deletes the reported deal from the venue —
+ * matched by index, falling back to the description snapshot if deals shifted.
+ */
+export async function resolveDealReport(
+  id: string,
+  action: "remove-deal" | "dismiss",
+  adminEmail: string
+): Promise<boolean> {
+  if (!ObjectId.isValid(id)) return false;
+  const col = await dealReportsCol();
+  const report = await col.findOne({ _id: new ObjectId(id), status: "open" });
+  if (!report) return false;
+
+  if (action === "remove-deal") {
+    const venues = await venuesCol();
+    const venue = await venues.findOne({ _id: report.venueId }, { projection: { deals: 1 } });
+    if (venue) {
+      let idx = report.dealIndex;
+      if (venue.deals[idx]?.description !== report.dealDescription) {
+        idx = venue.deals.findIndex((d) => d.description === report.dealDescription);
+      }
+      if (idx >= 0) {
+        const deals = venue.deals.filter((_, i) => i !== idx);
+        await venues.updateOne({ _id: report.venueId }, { $set: { deals } });
+      }
+    }
+  }
+
+  await col.updateOne(
+    { _id: report._id },
+    {
+      $set: {
+        status: "resolved",
+        resolution: action === "remove-deal" ? "deal-removed" : "dismissed",
+        resolvedBy: adminEmail,
+        resolvedAt: new Date(),
+      },
+    }
+  );
+  return true;
+}
+
+// ---------- Analytics events ----------
+
+export type TrackType = "view" | "click" | "ping";
+
+export type EventInput = {
+  sid: string;
+  did: string;
+  type: TrackType;
+  path: string;
+  label: string | null;
+  href: string | null;
+  ua: string;
+  ts: Date;
+};
+
+type EventDoc = EventInput & { _id?: ObjectId };
+
+let eventIndexesEnsured = false;
+
+async function eventsCol(): Promise<Collection<EventDoc>> {
+  const col = (await getDb()).collection<EventDoc>("events");
+  if (!eventIndexesEnsured) {
+    eventIndexesEnsured = true;
+    void Promise.all([col.createIndex({ sid: 1, ts: 1 }), col.createIndex({ ts: -1 })]).catch(
+      () => {}
+    );
+  }
+  return col;
+}
+
+export async function recordEvents(events: EventInput[]): Promise<void> {
+  if (events.length === 0) return;
+  await (await eventsCol()).insertMany(events, { ordered: false });
+}
+
+export type SessionSummary = {
+  sid: string;
+  did: string;
+  startedAt: string;
+  lastAt: string;
+  durationSec: number;
+  views: number;
+  clicks: number;
+  entryPath: string;
+  ua: string;
+};
+
+export async function listSessions(since: Date, limit = 200): Promise<SessionSummary[]> {
+  const col = await eventsCol();
+  const rows = await col
+    .aggregate<{
+      _id: string;
+      did: string;
+      startedAt: Date;
+      lastAt: Date;
+      views: number;
+      clicks: number;
+      entryPath: string;
+      ua: string;
+    }>([
+      { $match: { ts: { $gte: since } } },
+      { $sort: { ts: 1 } },
+      {
+        $group: {
+          _id: "$sid",
+          did: { $first: "$did" },
+          startedAt: { $min: "$ts" },
+          lastAt: { $max: "$ts" },
+          views: { $sum: { $cond: [{ $eq: ["$type", "view"] }, 1, 0] } },
+          clicks: { $sum: { $cond: [{ $eq: ["$type", "click"] }, 1, 0] } },
+          entryPath: { $first: "$path" },
+          ua: { $first: "$ua" },
+        },
+      },
+      { $sort: { lastAt: -1 } },
+      { $limit: limit },
+    ])
+    .toArray();
+  return rows.map((r) => ({
+    sid: r._id,
+    did: r.did,
+    startedAt: r.startedAt.toISOString(),
+    lastAt: r.lastAt.toISOString(),
+    durationSec: Math.round((r.lastAt.getTime() - r.startedAt.getTime()) / 1000),
+    views: r.views,
+    clicks: r.clicks,
+    entryPath: r.entryPath,
+    ua: r.ua,
+  }));
+}
+
+export async function countEvents(since: Date, type: TrackType): Promise<number> {
+  return (await eventsCol()).countDocuments({ ts: { $gte: since }, type });
+}
+
+export async function countSessions(since: Date): Promise<number> {
+  const ids = await (await eventsCol()).distinct("sid", { ts: { $gte: since } });
+  return ids.length;
+}
+
+export type CountedRow = { key: string; count: number };
+
+export async function topPaths(since: Date, limit = 10): Promise<CountedRow[]> {
+  const rows = await (await eventsCol())
+    .aggregate<{ _id: string; count: number }>([
+      { $match: { ts: { $gte: since }, type: "view" } },
+      { $group: { _id: "$path", count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+      { $limit: limit },
+    ])
+    .toArray();
+  return rows.map((r) => ({ key: r._id, count: r.count }));
+}
+
+export async function topClicks(since: Date, limit = 15): Promise<CountedRow[]> {
+  const rows = await (await eventsCol())
+    .aggregate<{ _id: { label: string | null; path: string }; count: number }>([
+      { $match: { ts: { $gte: since }, type: "click" } },
+      { $group: { _id: { label: "$label", path: "$path" }, count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+      { $limit: limit },
+    ])
+    .toArray();
+  return rows.map((r) => ({
+    key: `${r._id.label ?? "(unlabeled)"} — ${r._id.path}`,
+    count: r.count,
+  }));
+}
+
+export type SessionEvent = {
+  type: TrackType;
+  path: string;
+  label: string | null;
+  href: string | null;
+  ts: string;
+};
+
+export async function getSessionEvents(
+  sid: string
+): Promise<{ events: SessionEvent[]; ua: string; did: string } | null> {
+  const docs = await (await eventsCol()).find({ sid }).sort({ ts: 1 }).limit(2000).toArray();
+  if (docs.length === 0) return null;
+  return {
+    ua: docs[0].ua,
+    did: docs[0].did,
+    events: docs.map((d) => ({
+      type: d.type,
+      path: d.path,
+      label: d.label,
+      href: d.href,
+      ts: d.ts.toISOString(),
+    })),
+  };
+}
+
 /** Returns null when the venue doesn't exist. One report per actor; a repeat updates the reason. */
 export async function addReport(
   venueId: string,
