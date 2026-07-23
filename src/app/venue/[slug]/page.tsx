@@ -4,7 +4,12 @@ import { notFound, redirect } from "next/navigation";
 import { cityOfAddress } from "@/lib/cities";
 import { getVenue, listVenues } from "@/lib/db";
 import { distanceKm } from "@/lib/geo";
-import { formatDealDays, formatTimeRange } from "@/lib/schedule";
+import {
+  formatDealDays,
+  formatTimeRange,
+  liveWindowAt,
+  vancouverNow,
+} from "@/lib/schedule";
 import { SITE_URL } from "@/lib/site";
 import { idFromSlug, venuePath } from "@/lib/slug";
 
@@ -96,14 +101,25 @@ export default async function VenuePage({ params }: Props) {
       <section className="mt-6">
         <h2 className="font-serif text-lg font-bold">Deals & times</h2>
         <ul className="mt-3 space-y-3">
-          {venue.deals.map((deal) => (
-            <li key={deal.id} className="rounded-[24px] bg-card p-4 shadow-[0_1px_3px_rgba(31,33,36,0.05)]">
-              <p className="text-[15px] font-medium text-ink">{deal.description}</p>
-              <p className="mt-1 text-[13px] text-ink-soft">
-                {formatTimeRange(deal)} · {formatDealDays(deal.days)}
-              </p>
-            </li>
-          ))}
+          {venue.deals.map((deal) => {
+            const live = liveWindowAt(deal, vancouverNow());
+            return (
+              <li key={deal.id} className="rounded-[24px] bg-card p-4 shadow-[0_1px_3px_rgba(31,33,36,0.05)]">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-[15px] font-medium text-ink">{deal.description}</p>
+                  {live && (
+                    <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-live-soft px-2.5 py-1 text-[11px] font-bold text-live">
+                      <span className="h-1.5 w-1.5 rounded-full bg-live" aria-hidden />
+                      Live now
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-[13px] text-ink-soft">
+                  {formatTimeRange(deal)} · {formatDealDays(deal.days)}
+                </p>
+              </li>
+            );
+          })}
         </ul>
       </section>
 

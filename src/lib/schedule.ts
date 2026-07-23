@@ -11,6 +11,14 @@ export const DAY_LONG = [
   "Saturday",
 ];
 
+/**
+ * Current wall-clock time in Vancouver, as a Date whose local getters return
+ * Vancouver time. Needed on the server, where the process timezone is UTC.
+ */
+export function vancouverNow(): Date {
+  return new Date(new Date().toLocaleString("en-US", { timeZone: "America/Vancouver" }));
+}
+
 /** "Until close" is treated as 2:00 the next morning. */
 const CLOSE_MIN = 26 * 60;
 const DAY_MS = 86400000;

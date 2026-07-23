@@ -3,7 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CITIES, cityBySlug, cityOfAddress } from "@/lib/cities";
 import { listVenues } from "@/lib/db";
-import { formatDealDays, formatTimeRange } from "@/lib/schedule";
+import {
+  formatDealDays,
+  formatTimeRange,
+  vancouverNow,
+  venueStatusAt,
+} from "@/lib/schedule";
 import { SITE_URL } from "@/lib/site";
 import { venuePath } from "@/lib/slug";
 
@@ -32,6 +37,9 @@ export default async function CityPage({ params }: Props) {
   );
   if (venues.length === 0) notFound();
   venues.sort((a, b) => b.likeCount - a.likeCount || a.name.localeCompare(b.name));
+
+  const now = vancouverNow();
+  const liveCount = venues.filter((v) => venueStatusAt(v, now).kind === "live").length;
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -63,14 +71,33 @@ export default async function CityPage({ params }: Props) {
       <p className="mt-3 text-[15px] leading-7 text-ink-soft">
         {venues.length} bar{venues.length === 1 ? "" : "s"} and restaurant
         {venues.length === 1 ? "" : "s"} in {city.name} with happy hour specials — with exact
-        times for every day of the week.{" "}
-        <Link href="/" className="font-semibold text-accent hover:underline">
-          Open the live map
-        </Link>{" "}
-        to see what&apos;s pouring near you right now.
+        times for every day of the week.
       </p>
 
-      <ul className="mt-6 space-y-3">
+      <Link
+        href="/"
+        className="group mt-5 block rounded-[28px] bg-accent p-5 text-white shadow-[0_8px_28px_rgba(74,125,251,0.4)] transition hover:opacity-95 sm:p-6"
+      >
+        <span className="block text-xl font-bold leading-snug sm:text-2xl">
+          {liveCount > 0
+            ? `🍸 ${liveCount} happy hour${liveCount === 1 ? " is" : "s are"} live in ${city.name} right now`
+            : `🍸 Find happy hours near you in ${city.name}`}
+        </span>
+        <span className="mt-1.5 block text-[15px] font-medium text-white/85">
+          Deals near you, sorted by distance, with live countdowns.
+        </span>
+        <span className="mt-4 inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[14px] font-bold text-accent shadow-sm transition group-hover:shadow-md">
+          Open the live map
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M5 12h14M13 6l6 6-6 6" />
+          </svg>
+        </span>
+      </Link>
+
+      <h2 className="font-serif mt-10 text-xl font-bold">
+        All happy hour restaurants &amp; bars in {city.name}
+      </h2>
+      <ul className="mt-4 space-y-3">
         {venues.map((v) => {
           const deal = v.deals[0];
           return (
