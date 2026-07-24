@@ -2,13 +2,12 @@
 
 import { formatDistance } from "@/lib/geo";
 import { formatDealDays, formatTimeRange } from "@/lib/schedule";
-import { shareVenue } from "@/lib/share";
 import { useApp, type Row } from "@/state/AppContext";
 import { StatusBadge } from "./Badges";
 import VenuePhoto from "./VenuePhoto";
 
 export default function VenueCard({ row, compact = false }: { row: Row; compact?: boolean }) {
-  const { setOpenVenueId, when, showToast } = useApp();
+  const { setOpenVenueId, when, like } = useApp();
   const { venue, status, distance } = row;
   const deal = status.deal;
 
@@ -30,14 +29,18 @@ export default function VenueCard({ row, compact = false }: { row: Row; compact?
       <button
         onClick={(e) => {
           e.stopPropagation();
-          void shareVenue(venue, showToast);
+          void like(venue.id);
         }}
-        aria-label={`Share ${venue.name}`}
-        className="absolute right-2.5 top-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-cream/90 text-ink-soft ring-1 ring-black/[0.05] backdrop-blur transition hover:bg-white hover:text-ink"
+        aria-label={venue.likedByMe ? `Unsave ${venue.name}` : `Save ${venue.name}`}
+        aria-pressed={venue.likedByMe}
+        className={`absolute right-2.5 top-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full ring-1 backdrop-blur transition ${
+          venue.likedByMe
+            ? "bg-ending text-white ring-ending"
+            : "bg-cream/90 text-ink-soft ring-black/[0.05] hover:bg-white hover:text-ink"
+        }`}
       >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M12 3v13M7 8l5-5 5 5" />
-          <path d="M5 13v7h14v-7" />
+        <svg width="15" height="15" viewBox="0 0 24 24" fill={venue.likedByMe ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M12 21s-7.5-4.7-9.5-9C1 8.5 3 5 6.5 5c2.2 0 3.8 1.2 5.5 3.5C13.7 6.2 15.3 5 17.5 5 21 5 23 8.5 21.5 12c-2 4.3-9.5 9-9.5 9Z" />
         </svg>
       </button>
       <div className="flex gap-3.5">
@@ -46,7 +49,7 @@ export default function VenueCard({ row, compact = false }: { row: Row; compact?
           className={`shrink-0 rounded-[20px] ${compact ? "h-20 w-20" : "h-24 w-24 sm:h-28 sm:w-28"}`}
         />
         <div className="min-w-0 flex-1">
-          <h3 className="font-serif truncate pr-8 text-lg leading-snug font-bold">{venue.name}</h3>
+          <h3 className="font-serif truncate pr-9 text-lg leading-snug font-bold">{venue.name}</h3>
           <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-ink-soft">
             {venue.rating != null ? (
               <>

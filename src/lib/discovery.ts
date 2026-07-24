@@ -214,6 +214,30 @@ export function closesFromPeriods(periods: OpeningPeriod[] | undefined): Record<
   return Object.keys(closes).length > 0 ? closes : null;
 }
 
+/**
+ * A hotlinkable Google Places photo URL (googleusercontent, no API key in it)
+ * for a place, or null. Used to give freshly imported venues a listing photo.
+ */
+export async function fetchPlacePhoto(placeId: string): Promise<string | null> {
+  const key = process.env.GOOGLE_PLACES_API_KEY;
+  if (!key) return null;
+  try {
+    const det = await fetch(`https://places.googleapis.com/v1/places/${placeId}`, {
+      headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "photos" },
+    });
+    if (!det.ok) return null;
+    const photoName = ((await det.json()) as { photos?: { name?: string }[] }).photos?.[0]?.name;
+    if (!photoName) return null;
+    const media = await fetch(
+      `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=800&skipHttpRedirect=true&key=${key}`
+    );
+    if (!media.ok) return null;
+    return ((await media.json()) as { photoUri?: string }).photoUri ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Splits an until-close deal into concrete-end deals per distinct closing time. */
 export function resolveUntilClose(deal: DealInput, closes: Record<number, string> | null): DealInput[] {
   if (!deal.untilClose || !closes) return [deal];
@@ -934,6 +958,8 @@ export async function importCandidate(c: Candidate, ex: Extraction): Promise<Imp
   const deals = sanitizeDeals(ex.deals);
   if (deals.length === 0) return { imported: false, reason: "no-schedule" };
 
+  const photoUrl = await fetchPlacePhoto(c.placeId);
+
   await col.insertOne({
     _id: new ObjectId(),
     name: c.name,
@@ -943,7 +969,7 @@ export async function importCandidate(c: Candidate, ex: Extraction): Promise<Imp
     lng: c.lng,
     tags: [],
     priceLevel: 2,
-    photoUrl: null,
+    photoUrl,
     rating: null,
     menuUrl: typeof ex.menuUrl === "string" ? ex.menuUrl.slice(0, 300) : null,
     websiteUrl: c.website,

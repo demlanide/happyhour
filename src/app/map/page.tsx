@@ -189,16 +189,19 @@ export default function MapPage() {
         <div
           ref={railRef}
           onScroll={onRailScroll}
-          className="no-scrollbar absolute inset-x-0 bottom-24 z-10 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1"
+          className="no-scrollbar absolute inset-x-0 bottom-[calc(8rem+env(safe-area-inset-bottom))] z-10 flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-px-4 pb-1"
         >
           {shown.map((row) => (
-            <div key={row.venue.id} className="w-[86%] max-w-md shrink-0 snap-start">
+            <div
+              key={row.venue.id}
+              className="w-[86%] max-w-md shrink-0 snap-start first:ml-4 last:mr-4"
+            >
               <VenueCard row={row} compact />
             </div>
           ))}
         </div>
       ) : (
-        <div className="absolute inset-x-0 bottom-28 z-10 flex justify-center px-4">
+        <div className="absolute inset-x-0 bottom-[calc(9rem+env(safe-area-inset-bottom))] z-10 flex justify-center px-4">
           <div className="rounded-2xl bg-card/95 px-5 py-3 text-sm font-medium text-ink-soft shadow-lg ring-1 ring-black/[0.05] backdrop-blur">
             {area
               ? "No spots in this area — pan wider or clear the area filter"

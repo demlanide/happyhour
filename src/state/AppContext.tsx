@@ -115,6 +115,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [loading, setLoading] = useState(true);
+  /** Venues that were liked when the list was last loaded — sorted to the top. */
+  const [likedAtLoad, setLikedAtLoad] = useState<Set<string>>(new Set());
   const [deviceId, setDeviceId] = useState("");
   const [nickname, setNicknameState] = useState("");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
@@ -243,6 +245,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch(`/api/venues?deviceId=${encodeURIComponent(id)}`);
       const data = (await res.json()) as { venues: Venue[] };
       setVenues(data.venues);
+      // Snapshot which venues were already liked at load time — the list floats
+      // these to the top, but toggling a like afterwards doesn't reorder (a card
+      // shouldn't jump out from under your finger). Refreshed on next load.
+      setLikedAtLoad(new Set(data.venues.filter((v) => v.likedByMe).map((v) => v.id)));
     } finally {
       setLoading(false);
     }
@@ -296,10 +302,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return out;
   }, [venues, favoritesOnly, selectedTags, search, isDayMode, when, effectiveAt, userPos]);
 
+  // Sorts favourites (as of the last load) to the top without re-sorting when a
+  // like is toggled — likedAtLoad only changes on refresh, so cards stay put.
+  const likedFirst = (a: Row, b: Row) =>
+    (likedAtLoad.has(b.venue.id) ? 1 : 0) - (likedAtLoad.has(a.venue.id) ? 1 : 0);
+
   const liveRows = useMemo(() => {
     const kind = isDayMode ? "day" : "live";
     const list = rows.filter((r) => r.status.kind === kind);
     list.sort((a, b) => {
+      const liked = likedFirst(a, b);
+      if (liked !== 0) return liked;
       if (isDayMode) {
         const sa = a.status.kind === "day" ? a.status.start.getTime() : 0;
         const sb = b.status.kind === "day" ? b.status.start.getTime() : 0;
@@ -309,7 +322,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return (b.venue.rating ?? 0) - (a.venue.rating ?? 0);
     });
     return list;
-  }, [rows, isDayMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, isDayMode, likedAtLoad]);
 
   const upcomingRows = useMemo(() => {
     if (isDayMode) return [];
@@ -318,12 +332,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       (r) => r.status.kind === "upcoming" && r.status.start.getTime() <= horizon
     );
     list.sort((a, b) => {
+      const liked = likedFirst(a, b);
+      if (liked !== 0) return liked;
       const sa = a.status.kind === "upcoming" ? a.status.start.getTime() : 0;
       const sb = b.status.kind === "upcoming" ? b.status.start.getTime() : 0;
       return sa - sb;
     });
     return list;
-  }, [rows, isDayMode, effectiveAt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, isDayMode, effectiveAt, likedAtLoad]);
 
   const like = useCallback(
     async (venueId: string) => {
