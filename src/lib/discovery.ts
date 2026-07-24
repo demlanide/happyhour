@@ -1,5 +1,5 @@
 import { ObjectId } from "mongodb";
-import { cityFromAddress } from "./cities";
+import { cityFromAddress, cityFromComponents, type AddressComponent } from "./cities";
 import { dismissedPlaceIds, venuesCollection } from "./db";
 import {
   aiEnabled,
@@ -37,6 +37,8 @@ export type Candidate = {
   dismissed: boolean;
   /** Closing time per weekday (0=Sun…6=Sat) from Google opening hours — resolves "until close" deals. */
   closes: Record<number, string> | null;
+  /** Municipality from Google address components (locality) — the parent city, not a neighborhood. */
+  city: string | null;
 };
 
 export type Extraction = {
@@ -249,7 +251,7 @@ async function placesTextSearch(
         "Content-Type": "application/json",
         "X-Goog-Api-Key": key,
         "X-Goog-FieldMask":
-          "places.id,places.displayName,places.formattedAddress,places.location,places.websiteUri,places.businessStatus,places.types,places.regularOpeningHours.periods,nextPageToken",
+          "places.id,places.displayName,places.formattedAddress,places.location,places.websiteUri,places.businessStatus,places.types,places.addressComponents,places.regularOpeningHours.periods,nextPageToken",
       },
       body: JSON.stringify({
         textQuery,
@@ -270,6 +272,7 @@ async function placesTextSearch(
         websiteUri?: string;
         businessStatus?: string;
         types?: string[];
+        addressComponents?: AddressComponent[];
         regularOpeningHours?: { periods?: OpeningPeriod[] };
       }[];
       nextPageToken?: string;
@@ -291,6 +294,7 @@ async function placesTextSearch(
         lng: p.location.longitude,
         website: p.websiteUri ?? null,
         closes: closesFromPeriods(p.regularOpeningHours?.periods),
+        city: cityFromComponents(p.addressComponents),
       });
     }
     pageToken = data.nextPageToken;
@@ -891,7 +895,7 @@ export async function importCandidate(c: Candidate, ex: Extraction): Promise<Imp
     _id: new ObjectId(),
     name: c.name,
     address: c.address,
-    city: cityFromAddress(c.address),
+    city: c.city ?? cityFromAddress(c.address),
     lat: c.lat,
     lng: c.lng,
     tags: [],

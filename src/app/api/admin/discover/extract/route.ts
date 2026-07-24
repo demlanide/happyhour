@@ -16,6 +16,7 @@ export async function POST(req: NextRequest) {
     const outcome = await extractCandidate({
       ...c,
       website: typeof c.website === "string" ? c.website.slice(0, 300) : null,
+      city: typeof c.city === "string" ? c.city.slice(0, 60) : null,
       existingAddress: null,
       matchedBy: null,
       dismissed: false,

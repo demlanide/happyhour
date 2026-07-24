@@ -40,16 +40,46 @@ const US_STATES = new Set([
 ]);
 
 /**
- * Collapses Google's neighborhood / township labels onto their parent city so
- * they don't spawn duplicate pages: "South Surrey"→Surrey, "Langley Twp"→Langley,
- * while keeping real cities like "West Vancouver" intact (known cities are
- * checked specific-first).
+ * Collapses Google's township labels onto their parent city so they don't spawn
+ * duplicate pages ("South Surrey"→Surrey, "Langley Twp"→Langley) while keeping
+ * real cities like "West Vancouver" intact (known cities checked specific-first).
+ * This is only a fallback for legacy TEXT addresses — new venues resolve their
+ * municipality from Google address components (cityFromComponents), which is
+ * correct worldwide (e.g. Ladner's `locality` is Delta).
  */
 function normalizeBcCity(name: string): string {
   const known = KNOWN_CITIES.find((n) =>
     new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(name)
   );
   return known ?? name;
+}
+
+export type AddressComponent = {
+  longText?: string;
+  shortText?: string;
+  types?: string[];
+};
+
+/**
+ * City name from Google's structured address components — the municipality
+ * (`locality`, or `postal_town`), NOT the smaller `neighborhood`/`sublocality`.
+ * Follows the storage convention: bare name for BC/Canada, "City, ST" elsewhere,
+ * so it slots into the same slug/label logic and works across the continent.
+ */
+export function cityFromComponents(components: AddressComponent[] | undefined): string | null {
+  if (!components?.length) return null;
+  const pick = (type: string) => components.find((c) => c.types?.includes(type));
+  const locality =
+    pick("locality")?.longText ??
+    pick("postal_town")?.longText ??
+    pick("administrative_area_level_3")?.longText;
+  if (!locality) return null;
+  const region = pick("administrative_area_level_1")?.shortText ?? "";
+  const country = pick("country")?.shortText ?? "";
+  // "Langley Township" / "City of X" variants collapse onto the base BC city.
+  return country === "CA" && region === "BC"
+    ? normalizeBcCity(locality)
+    : `${locality}, ${region}`.trim();
 }
 
 export function cityFromAddress(address: string): string | null {

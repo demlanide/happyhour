@@ -137,8 +137,8 @@ export default function ProfilePage() {
 
       <p className="px-1 text-[13px] leading-5 text-ink-soft">
         {authEnabled
-          ? "happyhour is a community project — every spot is added by locals like you. Sign in with Google to keep your spots and likes on any device; saved places stay in this browser."
-          : "happyhour is a community project — every spot is added by locals like you. No accounts, no tracking: your name and saved places live on this device."}
+          ? "HappyEverHour is a community project — every spot is added by locals like you. Sign in with Google to keep your spots and likes on any device; saved places stay in this browser."
+          : "HappyEverHour is a community project — every spot is added by locals like you. No accounts, no tracking: your name and saved places live on this device."}
       </p>
     </div>
   );

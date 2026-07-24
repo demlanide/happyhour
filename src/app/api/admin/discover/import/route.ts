@@ -33,6 +33,7 @@ export async function POST(req: NextRequest) {
         lat: c.lat,
         lng: c.lng,
         website: typeof c.website === "string" ? c.website.slice(0, 300) : null,
+        city: typeof c.city === "string" ? c.city.slice(0, 60) : null,
         existing: false,
         existingName: null,
         existingAddress: null,
