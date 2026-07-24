@@ -7,6 +7,7 @@ import {
   formatTimeRange,
   liveWindowAt,
 } from "@/lib/schedule";
+import { shareVenue } from "@/lib/share";
 import { useApp } from "@/state/AppContext";
 import Sheet from "./Sheet";
 import DealReportButton from "./DealReportButton";
@@ -46,22 +47,7 @@ export default function VenueSheet() {
     ? formatDistance(distanceKm(userPos.lat, userPos.lng, venue.lat, venue.lng))
     : null;
 
-  const share = async () => {
-    const url = `${window.location.origin}/?venue=${venue.id}`;
-    const text = `${venue.name} — ${venue.deals[0]?.description ?? "happy hour"}`;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: venue.name, text, url });
-      } catch {}
-    } else {
-      try {
-        await navigator.clipboard.writeText(`${text}\n${url}`);
-        showToast("Link copied");
-      } catch {
-        showToast(url);
-      }
-    }
-  };
+  const share = () => shareVenue(venue, showToast);
 
   return (
     <Sheet open={!!venue} onClose={() => setOpenVenueId(null)}>
