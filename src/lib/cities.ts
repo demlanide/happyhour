@@ -34,6 +34,24 @@ const KNOWN_CITIES = [
  * Handles known Lower Mainland names anywhere in the string, plus full street
  * addresses of the "…, <City>, BC V1A 2B3" shape for any new city.
  */
+const CA_PROVINCES = new Set(["BC", "AB", "ON", "QC", "SK", "MB", "NS", "NB", "PE", "NL", "YT", "NT", "NU"]);
+const US_STATES = new Set([
+  "WA", "OR", "CA", "AK", "AZ", "NV", "ID", "MT", "UT", "CO", "NY", "TX", "FL", "IL", "MA",
+]);
+
+/**
+ * Collapses Google's neighborhood / township labels onto their parent city so
+ * they don't spawn duplicate pages: "South Surrey"→Surrey, "Langley Twp"→Langley,
+ * while keeping real cities like "West Vancouver" intact (known cities are
+ * checked specific-first).
+ */
+function normalizeBcCity(name: string): string {
+  const known = KNOWN_CITIES.find((n) =>
+    new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(name)
+  );
+  return known ?? name;
+}
+
 export function cityFromAddress(address: string): string | null {
   // Full street addresses carry "…, <City>, <REGION> …". Same-named cities exist
   // in different regions (Vancouver WA!) — BC cities keep their bare name (all
@@ -42,10 +60,31 @@ export function cityFromAddress(address: string): string | null {
   const m = address.match(/,\s*([A-Za-zÀ-ſ'. -]{2,40}),\s*([A-Z]{2})(?=[\s,]|$)/);
   if (m) {
     const city = m[1].trim();
-    return m[2] === "BC" ? city : `${city}, ${m[2]}`;
+    return m[2] === "BC" ? normalizeBcCity(city) : `${city}, ${m[2]}`;
   }
   const a = address.toLowerCase();
   const known = KNOWN_CITIES.find((n) => a.includes(n.toLowerCase()));
   if (known) return known;
   return null;
+}
+
+/**
+ * Splits a stored city name into display parts. Bare names are always BC/Canada
+ * (that's the only case cityFromAddress leaves unqualified); "City, ST" carries
+ * its region, and the country follows from the region code.
+ */
+export function cityLabelParts(city: string): { name: string; region: string; country: string } {
+  const m = city.match(/^(.*),\s*([A-Za-z]{2})$/);
+  if (m) {
+    const region = m[2].toUpperCase();
+    const country = US_STATES.has(region) ? "USA" : CA_PROVINCES.has(region) ? "Canada" : "";
+    return { name: m[1].trim(), region, country };
+  }
+  return { name: city, region: "BC", country: "Canada" };
+}
+
+/** Full display label, e.g. "Vancouver, BC, Canada". */
+export function cityFullLabel(city: string): string {
+  const { name, region, country } = cityLabelParts(city);
+  return [name, region, country].filter(Boolean).join(", ");
 }

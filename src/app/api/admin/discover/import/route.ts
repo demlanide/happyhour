@@ -35,6 +35,8 @@ export async function POST(req: NextRequest) {
         website: typeof c.website === "string" ? c.website.slice(0, 300) : null,
         existing: false,
         existingName: null,
+        existingAddress: null,
+        matchedBy: null,
         dismissed: false,
         closes: null,
       },

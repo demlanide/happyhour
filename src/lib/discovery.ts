@@ -27,9 +27,12 @@ export type Candidate = {
   lat: number;
   lng: number;
   website: string | null;
-  /** Already in the DB (matched by place id or by name within ~150 m). */
+  /** Already in the DB (matched by place id, proximity, or street address). */
   existing: boolean;
   existingName: string | null;
+  existingAddress: string | null;
+  /** How the duplicate was detected — shown so the admin can sanity-check. */
+  matchedBy: "place-id" | "address" | "name+distance" | null;
   /** Rejected in an earlier Discover session (manually or "no offers found"). */
   dismissed: boolean;
   /** Closing time per weekday (0=Sun…6=Sat) from Google opening hours — resolves "until close" deals. */
@@ -52,6 +55,54 @@ export type ImportOutcome =
   | { imported: false; reason: "duplicate" | "no-schedule" };
 
 const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+const STREET_WORDS =
+  /\b(street|st|avenue|ave|road|rd|drive|dr|boulevard|blvd|way|place|pl|highway|hwy|crescent|cres|court|ct|lane|ln|unit|suite|ste|floor|fl|no|#)\b/g;
+
+/**
+ * A comparable "civic number + street name" key, tolerant of formatting
+ * differences ("2414 St Johns St, Port Moody, BC" ⇄ "2414 St. John's Street").
+ * Returns null for neighborhood-only addresses (hpyhr's "Port Moody, BC").
+ */
+function streetKey(address: string): string | null {
+  const firstPart = address.split(",")[0] ?? "";
+  const num = firstPart.match(/\b(\d{2,6})\b/)?.[1];
+  if (!num) return null;
+  const street = firstPart
+    .toLowerCase()
+    .replace(/\b\d[\da-z]*\b/g, " ")
+    .replace(STREET_WORDS, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .join(" ");
+  return street ? `${num} ${street}` : null;
+}
+
+const NAME_STOPWORDS = new Set([
+  "the", "and", "a", "of", "on", "at", "bar", "grill", "pub", "kitchen", "restaurant",
+  "restaurants", "cafe", "co", "bistro", "lounge", "house", "eatery", "tavern", "pubs", "bar+kitchen",
+]);
+
+/**
+ * Same-venue name test by shared distinctive words, NOT prefix — so
+ * "Browns Socialhouse Newport" ⇄ "Browns Socialhouse Port Moody - Newport"
+ * matches, while "Taps and Tacos" and "The Hard Bean" (a plaza neighbour) do
+ * not. Proximity alone is never enough: different venues share a building.
+ */
+function nameSimilar(a: string, b: string): boolean {
+  if (a === b) return true;
+  const toks = (s: string) =>
+    new Set(s.split(" ").filter((w) => w.length >= 3 && !NAME_STOPWORDS.has(w)));
+  const ta = toks(a);
+  const tb = toks(b);
+  if (ta.size === 0 || tb.size === 0) return false;
+  const shared = [...ta].filter((w) => tb.has(w)).length;
+  // ≥2 shared distinctive words, or the shorter name is fully inside the longer.
+  return shared >= 2 || shared === Math.min(ta.size, tb.size);
+}
 
 function distanceM(aLat: number, aLng: number, bLat: number, bLng: number): number {
   const R = 6371000;
@@ -117,7 +168,25 @@ export async function resolveCityOptions(query: string): Promise<CityOption[]> {
   return out;
 }
 
-type FoundPlace = Omit<Candidate, "existing" | "existingName" | "dismissed">;
+// "happy hour" is also a salon/retail promo term, so Places returns beauty
+// salons, stationery stores, etc. Keep only actual food-and-drink venues:
+// their Google `types` always include one of these (cuisine restaurants carry
+// a "…_restaurant" type plus the generic "restaurant"/"food").
+const FOOD_DRINK_TYPES = new Set([
+  "restaurant", "bar", "bar_and_grill", "sports_bar", "cocktail_bar", "wine_bar",
+  "pub", "brewpub", "brewery", "night_club", "lounge_bar", "cafe", "coffee_shop",
+  "bakery", "food", "meal_takeaway", "meal_delivery", "diner", "bistro", "food_court",
+]);
+
+function isFoodOrDrink(types: string[] | undefined): boolean {
+  if (!types || types.length === 0) return false;
+  return types.some((t) => FOOD_DRINK_TYPES.has(t) || t.endsWith("_restaurant"));
+}
+
+type FoundPlace = Omit<
+  Candidate,
+  "existing" | "existingName" | "existingAddress" | "matchedBy" | "dismissed"
+>;
 
 type OpeningPeriod = {
   open?: { day?: number; hour?: number; minute?: number };
@@ -180,7 +249,7 @@ async function placesTextSearch(
         "Content-Type": "application/json",
         "X-Goog-Api-Key": key,
         "X-Goog-FieldMask":
-          "places.id,places.displayName,places.formattedAddress,places.location,places.websiteUri,places.businessStatus,places.regularOpeningHours.periods,nextPageToken",
+          "places.id,places.displayName,places.formattedAddress,places.location,places.websiteUri,places.businessStatus,places.types,places.regularOpeningHours.periods,nextPageToken",
       },
       body: JSON.stringify({
         textQuery,
@@ -200,6 +269,7 @@ async function placesTextSearch(
         location?: { latitude: number; longitude: number };
         websiteUri?: string;
         businessStatus?: string;
+        types?: string[];
         regularOpeningHours?: { periods?: OpeningPeriod[] };
       }[];
       nextPageToken?: string;
@@ -208,6 +278,8 @@ async function placesTextSearch(
       if (!p.id || !p.displayName?.text || !p.location) continue;
       // Only the picked city's region — "Vancouver" alone would happily mix BC and WA.
       if (!regionRe.test(p.formattedAddress ?? "")) continue;
+      // Drop salons / stores / other non-hospitality "happy hour" false positives.
+      if (!isFoodOrDrink(p.types)) continue;
       // Google keeps ghost entries around — closed places and "(Old Listing)" duplicates.
       if (p.businessStatus && p.businessStatus !== "OPERATIONAL") continue;
       if (/old listing|\bclosed\b/i.test(p.displayName.text)) continue;
@@ -249,11 +321,14 @@ export async function searchCityForHappyHour(option: CityOption): Promise<Candid
   // dedup against the DB: hpyhr venues share Google place ids in their sourceSlug
   const col = await venuesCollection();
   const [docs, dismissed] = await Promise.all([
-    col.find({}, { projection: { name: 1, lat: 1, lng: 1, sourceSlug: 1 } }).toArray(),
+    col.find({}, { projection: { name: 1, address: 1, lat: 1, lng: 1, sourceSlug: 1 } }).toArray(),
     dismissedPlaceIds(),
   ]);
-  const knownIds = new Set(
-    docs.map((d) => d.sourceSlug?.split(":").pop()).filter(Boolean) as string[]
+  const known = new Map(
+    docs.flatMap((d) => {
+      const id = d.sourceSlug?.split(":").pop();
+      return id ? [[id, d] as const] : [];
+    })
   );
 
   const seen = new Set<string>();
@@ -262,17 +337,41 @@ export async function searchCityForHappyHour(option: CityOption): Promise<Candid
     if (seen.has(c.placeId)) continue;
     seen.add(c.placeId);
     const n = normName(c.name);
-    const dupe = knownIds.has(c.placeId)
-      ? docs.find((d) => d.sourceSlug?.endsWith(c.placeId))
-      : docs.find(
-          (d) =>
-            distanceM(d.lat, d.lng, c.lat, c.lng) < 150 &&
-            (normName(d.name) === n || normName(d.name).startsWith(n) || n.startsWith(normName(d.name)))
-        );
+    const cKey = streetKey(c.address);
+
+    let dupe: (typeof docs)[number] | undefined;
+    let matchedBy: Candidate["matchedBy"] = null;
+
+    if (known.has(c.placeId)) {
+      // Same Google place id → definitively the same venue.
+      dupe = known.get(c.placeId);
+      matchedBy = "place-id";
+    } else {
+      // A duplicate needs an identity signal (name or exact address) AND
+      // proximity — never proximity alone (plaza neighbours sit metres apart).
+      for (const d of docs) {
+        if (!nameSimilar(normName(d.name), n)) continue;
+        const dist = distanceM(d.lat, d.lng, c.lat, c.lng);
+        if (dist < 200) {
+          dupe = d;
+          matchedBy = "name+distance";
+          break;
+        }
+        if (cKey && streetKey(d.address ?? "") === cKey) {
+          // Same civic address salvages a name match when coords disagree.
+          dupe = d;
+          matchedBy = "address";
+          break;
+        }
+      }
+    }
+
     out.push({
       ...c,
       existing: !!dupe,
       existingName: dupe?.name ?? null,
+      existingAddress: dupe?.address ?? null,
+      matchedBy,
       dismissed: !dupe && dismissed.has(c.placeId),
     });
   }
@@ -332,19 +431,32 @@ async function renderPage(
   }
 }
 
-/** Menu-image candidates near "happy" mentions (for image-only menus → vision extraction). */
-function findHappyImages(html: string, baseUrl: string): string[] {
+const IMG_EXT = /\.(png|jpe?g|webp)(\?|$)/i;
+// Happy-hour info is often a graphic — a "Happy Hour" or "Daily Specials" / menu
+// image. Match these by filename or surrounding text; skip decorative assets.
+const MENU_IMG_HINT = /happy|special|deal|menu|drink|feature/i;
+
+/** Menu/specials-image candidates (for image-only menus → vision extraction). */
+function findMenuImages(html: string, baseUrl: string): string[] {
   const out: string[] = [];
-  for (const m of html.matchAll(/<img\b[^>]*src=["']([^"']+)["'][^>]*>/gi)) {
-    const tag = m[0];
-    const around = html.slice(Math.max(0, (m.index ?? 0) - 800), (m.index ?? 0) + tag.length + 200);
-    if (!/happy/i.test(tag) && !/happy\s*-?\s*hour/i.test(around)) continue;
+  const add = (raw: string) => {
     try {
-      const u = new URL(m[1].replace(/&amp;/g, "&"), baseUrl);
-      if (!/\.(png|jpe?g|webp)(\?|$)/i.test(u.pathname + u.search) && !/\.(png|jpe?g|webp)$/i.test(u.pathname)) continue;
-      if (/logo|icon|favicon|btn|button|arrow/i.test(u.pathname)) continue;
+      const u = new URL(raw.replace(/&amp;/g, "&"), baseUrl);
+      if (!IMG_EXT.test(u.pathname + u.search) && !IMG_EXT.test(u.pathname)) return;
+      if (/logo|icon|favicon|btn|button|arrow|sprite|avatar/i.test(u.pathname)) return;
+      // request a legible size from Squarespace/CDN thumbnails
+      if (/format=\d+w/.test(u.search)) u.search = u.search.replace(/format=\d+w/, "format=1500w");
       out.push(u.toString());
     } catch {}
+  };
+  // <img> whose filename or nearby markup mentions a menu/specials/happy hint
+  for (const m of html.matchAll(/<img\b[^>]*src=["']([^"']+)["'][^>]*>/gi)) {
+    const around = html.slice(Math.max(0, (m.index ?? 0) - 800), (m.index ?? 0) + m[0].length + 200);
+    if (MENU_IMG_HINT.test(m[0]) || MENU_IMG_HINT.test(around)) add(m[1]);
+  }
+  // <a href> pointing straight at a menu/specials image file
+  for (const m of html.matchAll(/<a\b[^>]*href=["']([^"'#]+\.(?:png|jpe?g|webp)[^"']*)["']/gi)) {
+    if (MENU_IMG_HINT.test(m[1])) add(m[1]);
   }
   return [...new Set(out)].slice(0, 3);
 }
@@ -355,6 +467,29 @@ function findHappyImages(html: string, baseUrl: string): string[] {
  * so links sharing tokens with the venue name or the website path outrank the
  * generic "/menu" that appears first in the nav.
  */
+/**
+ * Any PDF URL anywhere in the HTML — not just <a href>. Menus are often
+ * embedded through a JS PDF viewer (Adobe/PDF.js) whose config carries the
+ * file URL, so an anchor-only scan misses them. Menu/happy-looking names first.
+ */
+function findPdfUrls(html: string, baseUrl: string): string[] {
+  const urls = new Set<string>();
+  for (const m of html.matchAll(/https?:\\?\/\\?\/[^"'\s<>]+?\.pdf(?:\?[^"'\s<>]*)?/gi)) {
+    try {
+      urls.add(new URL(m[0].replace(/\\/g, "").replace(/&amp;/g, "&"), baseUrl).toString());
+    } catch {}
+  }
+  // relative "/files/...menu.pdf"
+  for (const m of html.matchAll(/["'](\/[^"'\s<>]+?\.pdf(?:\?[^"'\s<>]*)?)["']/gi)) {
+    try {
+      urls.add(new URL(m[1].replace(/&amp;/g, "&"), baseUrl).toString());
+    } catch {}
+  }
+  return [...urls].sort(
+    (a, b) => (/menu|happy|special|drink|hh/i.test(b) ? 1 : 0) - (/menu|happy|special|drink|hh/i.test(a) ? 1 : 0)
+  );
+}
+
 function findMenuLinks(
   html: string,
   baseUrl: string,
@@ -383,6 +518,11 @@ function findMenuLinks(
       continue;
     }
     if (u.protocol !== "http:" && u.protocol !== "https:") continue;
+    // Social/aggregator links share the venue's name in their path and would
+    // otherwise outscore the real menu ("instagram.com/thesocialtavern").
+    if (/(^|\.)(facebook|instagram|twitter|x|tiktok|youtube|linkedin|yelp|tripadvisor|opentable|doordash|ubereats|skipthedishes|google|maps)\./.test(u.hostname)) {
+      continue;
+    }
     const text = m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     const path = decodeURIComponent(u.pathname).toLowerCase();
     const hay = `${text} ${path}`.toLowerCase();
@@ -600,18 +740,37 @@ export async function extractCandidate(c: Candidate): Promise<ExtractOutcome> {
     }
   }
 
-  // PDF menus — extremely common for happy hour ("hh-2026.pdf"): the file goes
-  // to the model/parser as-is.
+  // PDF menus — extremely common for happy hour ("hh-2026.pdf"), often embedded
+  // via a JS viewer (Adobe/PDF.js) rather than a plain link. Collect PDF URLs
+  // from the scored links AND from anywhere in the fetched pages' HTML.
   if (chosen.length === 0 && aiEnabled()) {
-    const pdfs = [...scored.entries()]
-      .filter(([url]) => isPdf(url))
-      .sort((a, b) => b[1] - a[1])
-      .map(([url]) => url);
-    for (const pdf of pdfs.slice(0, 2)) {
+    const pdfs = [
+      ...[...scored.entries()].filter(([url]) => isPdf(url)).sort((a, b) => b[1] - a[1]).map(([url]) => url),
+      ...pageList.flatMap((pg) => findPdfUrls(pg.html, pg.finalUrl)),
+    ];
+    const seenPdf = new Set<string>();
+    const uniquePdfs = pdfs.filter((u) => !seenPdf.has(u) && seenPdf.add(u));
+    for (const pdf of uniquePdfs.slice(0, 3)) {
       const fromPdf = await aiExtractDealsFromPdf(pdf, c.name);
       if (fromPdf && fromPdf.length > 0) {
         chosen = fromPdf;
         sourcePage = pdf;
+        via = "ai";
+        break;
+      }
+    }
+  }
+
+  // Image menus: many venues put the happy-hour / daily-specials schedule in a
+  // graphic linked from the plain HTML (no JS needed). Read it with vision.
+  if (chosen.length === 0 && aiEnabled()) {
+    for (const page of pageList) {
+      const images = findMenuImages(page.html, page.finalUrl);
+      if (images.length === 0) continue;
+      const fromImages = await aiExtractDealsFromImages(images, c.name);
+      if (fromImages && fromImages.length > 0) {
+        chosen = fromImages;
+        sourcePage = page.finalUrl;
         via = "ai";
         break;
       }
@@ -664,7 +823,7 @@ export async function extractCandidate(c: Candidate): Promise<ExtractOutcome> {
       }
       if (chosen.length > 0) break;
       // image-only menus (menu scans) → vision
-      const images = findHappyImages(rendered.html, rendered.finalUrl);
+      const images = findMenuImages(rendered.html, rendered.finalUrl);
       if (images.length > 0) {
         const fromImages = await aiExtractDealsFromImages(images, c.name);
         if (fromImages && fromImages.length > 0) {

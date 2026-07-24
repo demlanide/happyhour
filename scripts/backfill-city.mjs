@@ -16,12 +16,22 @@ const KNOWN_CITIES = [
   "Surrey", "Langley", "Coquitlam", "Delta",
 ];
 
+function normalizeBcCity(name) {
+  const known = KNOWN_CITIES.find((n) =>
+    new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(name)
+  );
+  return known ?? name;
+}
+
 function cityFromAddress(address) {
+  const m = address.match(/,\s*([A-Za-zÀ-ſ'. -]{2,40}),\s*([A-Z]{2})(?=[\s,]|$)/);
+  if (m) {
+    const city = m[1].trim();
+    return m[2] === "BC" ? normalizeBcCity(city) : `${city}, ${m[2]}`;
+  }
   const a = address.toLowerCase();
   const known = KNOWN_CITIES.find((n) => a.includes(n.toLowerCase()));
   if (known) return known;
-  const m = address.match(/,\s*([A-Za-zÀ-ſ'. -]{2,40}),\s*BC\b/);
-  if (m) return m[1].trim();
   return null;
 }
 

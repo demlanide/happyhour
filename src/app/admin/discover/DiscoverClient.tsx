@@ -20,6 +20,12 @@ type RowState =
 
 type Phase = "review" | "extracting" | "extracted" | "importing" | "done";
 
+const MATCH_LABEL: Record<string, string> = {
+  "place-id": "same Google place",
+  address: "same address",
+  "name+distance": "name + nearby",
+};
+
 const REASON_LABEL: Record<string, string> = {
   duplicate: "already in the DB",
   "no-website": "venue has no website",
@@ -115,6 +121,23 @@ export default function DiscoverClient() {
     setCandidates((prev) =>
       (prev ?? []).map((x) => (x.placeId === c.placeId ? { ...x, dismissed: false } : x))
     );
+  };
+
+  // Candidates whose extraction found nothing usable — the "remove all" target.
+  const noOffers = kept.filter((c) => {
+    const s = rows[c.placeId]?.status;
+    return s === "no-offers" || s === "failed";
+  });
+
+  const removeAllNoOffers = () => {
+    setRemoved((prev) => {
+      const next = new Set(prev);
+      for (const c of noOffers) {
+        next.add(c.placeId);
+        setDismissed(c, true, "no-offers");
+      }
+      return next;
+    });
   };
 
   const runExtract = async () => {
@@ -294,7 +317,17 @@ export default function DiscoverClient() {
                   </span>
                 )}
               </h2>
-              {actionButton()}
+              <div className="flex items-center gap-2">
+                {(phase === "extracted" || phase === "extracting") && noOffers.length > 0 && (
+                  <button
+                    onClick={removeAllNoOffers}
+                    className="rounded-full bg-cream px-4 py-2.5 text-[13px] font-semibold text-ink ring-1 ring-black/[0.06] transition hover:bg-white"
+                  >
+                    Remove {noOffers.length} without happy hour
+                  </button>
+                )}
+                {actionButton()}
+              </div>
             </div>
             {fresh.length === 0 && (
               <p className="mt-3 rounded-2xl bg-card p-5 text-[14px] text-ink-soft">
@@ -430,10 +463,25 @@ export default function DiscoverClient() {
                 {dupes.map((c) => (
                   <li
                     key={c.placeId}
-                    className="flex items-baseline justify-between gap-3 rounded-xl bg-card/60 px-4 py-2 text-[13px] text-ink-soft"
+                    className="rounded-xl bg-card/60 px-4 py-2.5 text-[13px] text-ink-soft"
                   >
-                    <span className="truncate">{c.name}</span>
-                    <span className="shrink-0">= {c.existingName}</span>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="min-w-0 truncate font-medium text-ink">{c.name}</span>
+                      <span className="shrink-0">
+                        = {c.existingName}
+                        {c.matchedBy && (
+                          <span className="ml-1.5 rounded-full bg-black/[0.05] px-1.5 py-0.5 text-[11px]">
+                            {MATCH_LABEL[c.matchedBy]}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-ink-soft/70">
+                      <span className="truncate">{c.address}</span>
+                      {c.existingAddress && c.existingAddress !== c.address && (
+                        <span className="truncate">db: {c.existingAddress}</span>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>

@@ -32,7 +32,9 @@ Respond with ONLY a JSON array, no prose. Each element:
 Rules:
 - Only recurring weekly happy hour / drink-and-food-special windows that the page states. No one-off events, no regular menus, no brunch.
 - Times without am/pm mean afternoon/evening (e.g. "3 - 6" is 15:00-18:00).
-- Different schedules (e.g. weekday afternoon vs late-night) are separate elements. At most 3 elements.
+- Read the days carefully. A window that says "daily", "every day" or names no day is [0,1,2,3,4,5,6] — do NOT narrow it to one day. Only restrict days when the text explicitly names them (e.g. "Monday only", "Fri-Sat").
+- IMPORTANT — multi-location menus: a menu may list deals for several locations (e.g. one section "available at Kits, White Rock…" and another "X location only"). Include ONLY deals that apply to THIS venue's location; ignore any section explicitly limited to a different location.
+- Different schedules (e.g. weekday afternoon vs late-night) are separate elements. At most 4 elements.
 - Summarize the best concrete offers into the description; if the page names no specific items or prices, use "Drink & food specials".
 - If the page contains no happy hour information at all, respond with [].`;
 
@@ -73,7 +75,7 @@ function validate(raw: RawDeal[]): DealInput[] {
       untilClose: allDay ? false : untilClose,
     });
   }
-  return out.slice(0, 3);
+  return out.slice(0, 4);
 }
 
 type ContentPart =
@@ -81,7 +83,11 @@ type ContentPart =
   | { type: "image_url"; image_url: { url: string } }
   | { type: "file"; file: { filename: string; file_data: string } };
 
-async function callOpenRouter(content: string | ContentPart[]): Promise<string | null> {
+/** `pdfEngine` attaches OpenRouter's file-parser plugin for PDF content. */
+async function callOpenRouter(
+  content: string | ContentPart[],
+  pdfEngine?: "pdf-text" | "mistral-ocr"
+): Promise<string | null> {
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) return null;
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -94,10 +100,13 @@ async function callOpenRouter(content: string | ContentPart[]): Promise<string |
     },
     body: JSON.stringify({
       model: OPENROUTER_MODEL,
-      max_tokens: 2048,
+      // Reasoning models spend part of this budget on hidden reasoning tokens;
+      // keep it high so the JSON answer is never truncated.
+      max_tokens: 6000,
       messages: [{ role: "user", content }],
-      // Keep reasoning models cheap and fast; OpenRouter drops this for models that don't support it.
+      // Keep reasoning cheap and fast; OpenRouter drops this for models that don't support it.
       ...(OPENROUTER_MODEL.startsWith("openai/") ? { reasoning: { effort: "low" } } : {}),
+      ...(pdfEngine ? { plugins: [{ id: "file-parser", pdf: { engine: pdfEngine } }] } : {}),
     }),
   });
   if (!res.ok) return null;
@@ -169,7 +178,13 @@ export async function aiExtractDeals(
   }
 }
 
-/** PDF menus (very common for happy hour): the file goes to the model/parser directly. */
+/**
+ * PDF menus (very common for happy hour): the file goes to OpenRouter's
+ * file-parser with the "mistral-ocr" engine (~$0.006/PDF). Menu PDFs are
+ * almost always designed/image-heavy — the free "pdf-text" engine returns
+ * garbled partial text on them (wrong days/prices), so OCR is worth the cent.
+ * Print-res PDFs are large, hence the generous size cap.
+ */
 export async function aiExtractDealsFromPdf(
   pdfUrl: string,
   venueName: string
@@ -184,25 +199,34 @@ export async function aiExtractDealsFromPdf(
     }).finally(() => clearTimeout(t));
     if (!res.ok) return null;
     const buf = await res.arrayBuffer();
-    if (buf.byteLength > 8_000_000) return null;
+    if (buf.byteLength > 25_000_000) return null;
+    const dataUrl = `data:application/pdf;base64,${Buffer.from(buf).toString("base64")}`;
     const content: ContentPart[] = [
       { type: "text", text: `${PROMPT}\n\nVenue: ${venueName}\n\nThe menu is the attached PDF:` },
-      {
-        type: "file",
-        file: {
-          filename: "menu.pdf",
-          file_data: `data:application/pdf;base64,${Buffer.from(buf).toString("base64")}`,
-        },
-      },
+      { type: "file", file: { filename: "menu.pdf", file_data: dataUrl } },
     ];
-    const text = await callOpenRouter(content);
-    if (!text) return null;
-    const json = text.match(/\[[\s\S]*\]/)?.[0];
-    if (!json) return null;
-    return validate(JSON.parse(json) as RawDeal[]);
+    // Small models miss on the first pass of a busy menu; retry on empty.
+    return await extractWithRetry(() => callOpenRouter(content, "mistral-ocr"));
   } catch {
     return null;
   }
+}
+
+/**
+ * Runs an extraction call up to 3 times, returning the first non-empty result.
+ * Reason: gpt-5-nano is inconsistent on dense PDF/image menus — a blank first
+ * pass is often a flaky miss, not a real "no happy hour". All-blank ⇒ [].
+ */
+async function extractWithRetry(call: () => Promise<string | null>): Promise<DealInput[]> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const text = await call();
+    const json = text?.match(/\[[\s\S]*\]/)?.[0];
+    if (json) {
+      const deals = validate(JSON.parse(json) as RawDeal[]);
+      if (deals.length > 0) return deals;
+    }
+  }
+  return [];
 }
 
 /**
@@ -222,11 +246,7 @@ export async function aiExtractDealsFromImages(
       },
       ...imageUrls.slice(0, 3).map((url) => ({ type: "image_url" as const, image_url: { url } })),
     ];
-    const text = await callOpenRouter(content);
-    if (!text) return null;
-    const json = text.match(/\[[\s\S]*\]/)?.[0];
-    if (!json) return null;
-    return validate(JSON.parse(json) as RawDeal[]);
+    return await extractWithRetry(() => callOpenRouter(content));
   } catch {
     return null;
   }

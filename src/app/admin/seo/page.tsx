@@ -1,3 +1,4 @@
+import { cityFullLabel } from "@/lib/cities";
 import { cityIndexStatuses, listCityCounts } from "@/lib/db";
 import { SITE_URL } from "@/lib/site";
 import CityIndexClient from "./CityIndexClient";
@@ -10,7 +11,11 @@ export default async function SeoPage() {
     <div>
       <h2 className="font-serif mt-6 text-xl font-bold">City pages · indexing</h2>
       <CityIndexClient
-        rows={cities.map((c) => ({ ...c, submitted: !!statuses[c.slug] }))}
+        rows={cities.map((c) => ({
+          ...c,
+          label: cityFullLabel(c.name),
+          submitted: !!statuses[c.slug],
+        }))}
         siteUrl={SITE_URL}
       />
     </div>

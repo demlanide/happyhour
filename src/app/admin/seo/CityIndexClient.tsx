@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-type Row = { slug: string; name: string; count: number; submitted: boolean };
+type Row = { slug: string; name: string; label: string; count: number; submitted: boolean };
 
 export default function CityIndexClient({ rows, siteUrl }: { rows: Row[]; siteUrl: string }) {
   const [state, setState] = useState<Record<string, boolean>>(
@@ -53,7 +53,7 @@ export default function CityIndexClient({ rows, siteUrl }: { rows: Row[]; siteUr
                     className="h-4 w-4 accent-accent"
                   />
                 </td>
-                <td className="px-4 py-2.5 font-semibold">{r.name}</td>
+                <td className="px-4 py-2.5 font-semibold">{r.label}</td>
                 <td className="px-4 py-2.5 text-ink-soft">{r.count}</td>
                 <td className="px-4 py-2.5">
                   <a
