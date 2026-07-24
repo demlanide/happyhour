@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { cityOfAddress } from "@/lib/cities";
 import { getVenue, listVenues } from "@/lib/db";
 import { distanceKm } from "@/lib/geo";
 import {
@@ -11,7 +10,7 @@ import {
   vancouverNow,
 } from "@/lib/schedule";
 import { SITE_URL } from "@/lib/site";
-import { idFromSlug, venuePath } from "@/lib/slug";
+import { idFromSlug, slugify, venuePath } from "@/lib/slug";
 import DealReportButton from "@/components/DealReportButton";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +23,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!id) return {};
   const venue = await getVenue(id, "");
   if (!venue) return {};
-  const city = cityOfAddress(venue.address)?.name ?? "Vancouver";
+  const city = venue.city ?? "Vancouver";
   const deal = venue.deals[0];
   return {
     title: `${venue.name} Happy Hour — Times & Deals (${city})`,
@@ -44,7 +43,7 @@ export default async function VenuePage({ params }: Props) {
   const canonical = venuePath(venue);
   if (`/venue/${slug}` !== canonical) redirect(canonical);
 
-  const city = cityOfAddress(venue.address);
+  const city = venue.city;
   const nearby = (await listVenues(""))
     .filter((v) => v.id !== venue.id)
     .map((v) => ({ v, d: distanceKm(venue.lat, venue.lng, v.lat, v.lng) }))
@@ -59,12 +58,14 @@ export default async function VenuePage({ params }: Props) {
     address: {
       "@type": "PostalAddress",
       streetAddress: venue.address,
-      addressLocality: city?.name ?? "Vancouver",
+      addressLocality: city ?? "Vancouver",
       addressRegion: "BC",
       addressCountry: "CA",
     },
     geo: { "@type": "GeoCoordinates", latitude: venue.lat, longitude: venue.lng },
     priceRange: "$".repeat(venue.priceLevel),
+    ...(venue.menuUrl && { hasMenu: venue.menuUrl }),
+    ...(venue.websiteUrl && { sameAs: venue.websiteUrl }),
     makesOffer: venue.deals.map((d) => ({
       "@type": "Offer",
       name: d.description,
@@ -84,8 +85,8 @@ export default async function VenuePage({ params }: Props) {
         </Link>{" "}
         /{" "}
         {city ? (
-          <Link href={`/${city.slug}`} className="hover:underline">
-            {city.name}
+          <Link href={`/${slugify(city)}`} className="hover:underline">
+            {city}
           </Link>
         ) : (
           "Vancouver"
@@ -132,6 +133,16 @@ export default async function VenuePage({ params }: Props) {
         >
           See what&apos;s live near you →
         </Link>
+        {(venue.menuUrl ?? venue.websiteUrl) && (
+          <a
+            href={venue.menuUrl ?? venue.websiteUrl ?? undefined}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-full bg-card px-5 py-3 text-[14px] font-semibold text-ink shadow-[0_1px_3px_rgba(31,33,36,0.06)] transition hover:shadow-md"
+          >
+            {venue.menuUrl ? "View menu" : "Website"}
+          </a>
+        )}
         <a
           href={`https://www.google.com/maps/dir/?api=1&destination=${venue.lat},${venue.lng}`}
           target="_blank"

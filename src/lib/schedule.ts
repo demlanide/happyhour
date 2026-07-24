@@ -1,4 +1,4 @@
-import type { Deal, Venue } from "./types";
+import type { Deal, DealInput, Venue } from "./types";
 
 export const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export const DAY_LONG = [
@@ -91,7 +91,7 @@ export function formatHM(min: number): string {
   return mm ? `${h}:${String(mm).padStart(2, "0")}${ampm}` : `${h}${ampm}`;
 }
 
-export function formatTimeRange(deal: Deal): string {
+export function formatTimeRange(deal: DealInput): string {
   if (deal.allDay) return "All day";
   const s = deal.start ? formatHM(parseHM(deal.start)) : "Open";
   const e = deal.untilClose ? "Close" : deal.end ? formatHM(parseHM(deal.end)) : "Close";

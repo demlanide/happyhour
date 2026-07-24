@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CITIES, cityBySlug, cityOfAddress } from "@/lib/cities";
-import { listVenues } from "@/lib/db";
+import { cityBySlug, listCityCounts, listVenues } from "@/lib/db";
 import {
   formatDealDays,
   formatTimeRange,
@@ -18,7 +17,7 @@ type Props = { params: Promise<{ city: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { city: slug } = await params;
-  const city = cityBySlug(slug);
+  const city = await cityBySlug(slug);
   if (!city) return {};
   return {
     title: `Happy Hour ${city.name} — Bars & Restaurants With Deals Today`,
@@ -29,17 +28,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function CityPage({ params }: Props) {
   const { city: slug } = await params;
-  const city = cityBySlug(slug);
+  const city = await cityBySlug(slug);
   if (!city) notFound();
 
-  const venues = (await listVenues("")).filter(
-    (v) => cityOfAddress(v.address)?.slug === city.slug
-  );
+  const venues = (await listVenues("")).filter((v) => v.city === city.name);
   if (venues.length === 0) notFound();
   venues.sort((a, b) => b.likeCount - a.likeCount || a.name.localeCompare(b.name));
 
   const now = vancouverNow();
   const liveCount = venues.filter((v) => venueStatusAt(v, now).kind === "live").length;
+  const otherCities = (await listCityCounts()).filter((c) => c.slug !== city.slug).slice(0, 18);
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -122,18 +120,20 @@ export default async function CityPage({ params }: Props) {
         })}
       </ul>
 
-      <section className="mt-12 text-[14px] text-ink-soft">
-        <h2 className="font-serif text-lg font-bold text-ink">Nearby cities</h2>
-        <ul className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1.5 sm:grid-cols-3">
-          {CITIES.filter((c) => c.slug !== city.slug).map((c) => (
-            <li key={c.slug}>
-              <Link href={`/${c.slug}`} className="text-ink underline-offset-2 hover:underline">
-                Happy hour in {c.name}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {otherCities.length > 0 && (
+        <section className="mt-12 text-[14px] text-ink-soft">
+          <h2 className="font-serif text-lg font-bold text-ink">Nearby cities</h2>
+          <ul className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1.5 sm:grid-cols-3">
+            {otherCities.map((c) => (
+              <li key={c.slug}>
+                <Link href={`/${c.slug}`} className="text-ink underline-offset-2 hover:underline">
+                  Happy hour in {c.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

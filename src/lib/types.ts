@@ -29,12 +29,17 @@ export type Venue = {
   id: string;
   name: string;
   address: string;
+  /** City display name derived from the address (drives the /[city] SEO pages). */
+  city: string | null;
   lat: number;
   lng: number;
   tags: string[];
   priceLevel: number;
   photoUrl: string | null;
   rating: number | null;
+  /** Direct link to the venue's (happy hour) menu, when known. */
+  menuUrl: string | null;
+  websiteUrl: string | null;
   addedBy: string;
   addedByImage: string | null;
   createdAt: string;

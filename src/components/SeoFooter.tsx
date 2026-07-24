@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { CITIES, cityOfAddress } from "@/lib/cities";
-import { listVenues } from "@/lib/db";
+import { listCityCounts, listVenues, type CityCount } from "@/lib/db";
 import { venuePath } from "@/lib/slug";
 
 /**
@@ -10,17 +9,13 @@ import { venuePath } from "@/lib/slug";
  */
 export default async function SeoFooter() {
   let venues: Awaited<ReturnType<typeof listVenues>> = [];
+  let cities: CityCount[] = [];
   try {
-    venues = await listVenues("");
+    [venues, cities] = await Promise.all([listVenues(""), listCityCounts()]);
   } catch {
     return null;
   }
 
-  const counts = new Map<string, number>();
-  for (const v of venues) {
-    const city = cityOfAddress(v.address);
-    if (city) counts.set(city.slug, (counts.get(city.slug) ?? 0) + 1);
-  }
   const popular = [...venues]
     .sort((a, b) => b.likeCount - a.likeCount || (b.rating ?? 0) - (a.rating ?? 0))
     .slice(0, 12);
@@ -48,16 +43,14 @@ export default async function SeoFooter() {
       <section className="mt-10">
         <h2 className="font-serif text-lg font-bold text-ink">Happy hour by city</h2>
         <ul className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1.5 sm:grid-cols-3 lg:grid-cols-4">
-          {CITIES.filter((c) => (counts.get(c.slug) ?? 0) > 0)
-            .sort((a, b) => (counts.get(b.slug) ?? 0) - (counts.get(a.slug) ?? 0))
-            .map((c) => (
-              <li key={c.slug}>
-                <Link href={`/${c.slug}`} className="text-ink underline-offset-2 hover:underline">
-                  Happy hour in {c.name}
-                </Link>{" "}
-                <span className="text-ink-soft/70">({counts.get(c.slug)})</span>
-              </li>
-            ))}
+          {cities.map((c) => (
+            <li key={c.slug}>
+              <Link href={`/${c.slug}`} className="text-ink underline-offset-2 hover:underline">
+                Happy hour in {c.name}
+              </Link>{" "}
+              <span className="text-ink-soft/70">({c.count})</span>
+            </li>
+          ))}
         </ul>
       </section>
 
@@ -69,9 +62,7 @@ export default async function SeoFooter() {
               <Link href={venuePath(v)} className="text-ink underline-offset-2 hover:underline">
                 {v.name}
               </Link>{" "}
-              <span className="text-ink-soft/70">
-                — {cityOfAddress(v.address)?.name ?? "Vancouver"}
-              </span>
+              <span className="text-ink-soft/70">— {v.city ?? "Vancouver"}</span>
             </li>
           ))}
         </ul>
@@ -79,7 +70,11 @@ export default async function SeoFooter() {
 
       <p className="mt-12 text-[12px] text-ink-soft/70">
         Deal details change often — always confirm times and prices with the venue.
-        HappyEverHour is a community project: listings are added and kept honest by locals.
+        HappyEverHour is a community project: listings are added and kept honest by locals.{" "}
+        Questions, a wrong listing or a partnership?{" "}
+        <a href="mailto:hello@happyeverhour.com" className="font-semibold text-ink underline-offset-2 hover:underline">
+          hello@happyeverhour.com
+        </a>
       </p>
     </footer>
   );

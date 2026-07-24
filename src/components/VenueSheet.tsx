@@ -117,6 +117,21 @@ export default function VenueSheet() {
             <span aria-hidden>{venue.likedByMe ? "♥" : "♡"}</span>
             {venue.likedByMe ? "Saved" : "Save"} · {venue.likeCount}
           </button>
+          {(venue.menuUrl ?? venue.websiteUrl) && (
+            <a
+              href={venue.menuUrl ?? venue.websiteUrl ?? undefined}
+              target="_blank"
+              rel="noreferrer"
+              className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-cream px-3 py-3 text-[15px] font-semibold ring-1 ring-black/[0.06] transition hover:bg-white"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 4h9a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3V4Z" />
+                <path d="M16 20h4V7a3 3 0 0 0-3-3h-4" />
+                <path d="M7.5 8.5h5M7.5 12h5" />
+              </svg>
+              {venue.menuUrl ? "Menu" : "Website"}
+            </a>
+          )}
           <button
             onClick={() => void share()}
             className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-cream px-3 py-3 text-[15px] font-semibold ring-1 ring-black/[0.06] transition hover:bg-white"

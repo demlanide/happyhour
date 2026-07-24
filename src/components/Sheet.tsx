@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 
 /** Bottom sheet on mobile, centered modal on desktop. */
 export default function Sheet({
@@ -29,7 +30,9 @@ export default function Sheet({
 
   if (!open) return null;
 
-  return (
+  // Portaled to <body>: sheets opened from inside the home list column would
+  // otherwise be trapped in its isolated stacking context and clip under the map.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
       <div
         className="absolute inset-0 bg-ink/40 backdrop-blur-[2px]"
@@ -49,6 +52,7 @@ export default function Sheet({
         )}
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

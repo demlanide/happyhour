@@ -22,6 +22,15 @@ function randomId(): string {
   }
 }
 
+/** Set when this device opened the admin dashboard — the owner's own browsing is never tracked. */
+function optedOut(): boolean {
+  try {
+    return localStorage.getItem("hh:noTrack") === "1";
+  } catch {
+    return false;
+  }
+}
+
 function getIds(): { sid: string; did: string } {
   let sid = "";
   let did = "";
@@ -50,7 +59,7 @@ export default function Tracker() {
   const ids = useRef<{ sid: string; did: string } | null>(null);
 
   const flush = (useBeacon: boolean) => {
-    if (queue.current.length === 0) return;
+    if (queue.current.length === 0 || optedOut()) return;
     if (!ids.current) ids.current = getIds();
     const payload = JSON.stringify({ ...ids.current, events: queue.current.splice(0, 100) });
     try {
@@ -69,13 +78,13 @@ export default function Tracker() {
 
   // Pageview on every route change.
   useEffect(() => {
-    if (pathname.startsWith("/admin")) return;
+    if (pathname.startsWith("/admin") || optedOut()) return;
     queue.current.push({ type: "view", path: pathname, t: Date.now() });
   }, [pathname]);
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
-      if (window.location.pathname.startsWith("/admin")) return;
+      if (window.location.pathname.startsWith("/admin") || optedOut()) return;
       const el = (e.target as Element | null)?.closest?.(
         "a,button,[role='button'],input[type='submit']"
       );
@@ -96,7 +105,7 @@ export default function Tracker() {
 
     const heartbeat = setInterval(() => {
       if (document.visibilityState !== "visible") return;
-      if (window.location.pathname.startsWith("/admin")) return;
+      if (window.location.pathname.startsWith("/admin") || optedOut()) return;
       queue.current.push({ type: "ping", path: window.location.pathname, t: Date.now() });
     }, 25000);
 

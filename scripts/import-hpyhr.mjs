@@ -102,7 +102,10 @@ function parseCity(html) {
     const name = attr(block, "data-venue-label");
     const lat = Number(attr(block, "data-venue-lat"));
     const lng = Number(attr(block, "data-venue-lng"));
+    // Articles without a real place id carry lat/lng "0" — skip rather than
+    // store venues in the Gulf of Guinea (they break the map's fitBounds).
     if (!placeId || !name || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (lat === 0 && lng === 0) continue;
 
     const deals = [];
     for (const dealTag of block.match(/<div class="deal-hook"[^>]*>/g) ?? []) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { distanceKm } from "@/lib/geo";
 import { venueStatusAt } from "@/lib/schedule";
 import { useApp, type Row } from "@/state/AppContext";
@@ -38,15 +39,25 @@ export default function SearchOverlay({ onClose }: { onClose: () => void }) {
     return out;
   }, [q, venues, effectiveAt, userPos]);
 
-  return (
+  // Portaled to <body>: the home list column is an isolated stacking context,
+  // so a fixed overlay rendered inside it would paint underneath the map pane.
+  return createPortal(
     <div className="fixed inset-0 z-40">
+      {/* Desktop: dim only the list column and keep the map crisp; a transparent
+          catcher over the map still closes the overlay on click. */}
       <div
-        className="absolute inset-0 bg-ink/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-ink/40 backdrop-blur-sm lg:w-[520px]"
         onClick={onClose}
         aria-hidden
       />
       <div
-        className="relative mx-auto flex h-full max-w-xl flex-col px-4 pt-4 sm:pt-8"
+        className="absolute inset-y-0 left-[520px] right-0 hidden lg:block"
+        onClick={onClose}
+        aria-hidden
+      />
+      {/* On desktop the bar and results hug the list column instead of centering over the map. */}
+      <div
+        className="relative mx-auto flex h-full max-w-xl flex-col px-4 pt-4 sm:px-6 sm:pt-8 lg:mx-0 lg:max-w-[520px] lg:pt-4"
         onClick={(e) => {
           // A click on empty space (not on a card / the bar) closes the overlay.
           if (e.target === e.currentTarget) onClose();
@@ -83,6 +94,7 @@ export default function SearchOverlay({ onClose }: { onClose: () => void }) {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

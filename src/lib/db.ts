@@ -1,4 +1,6 @@
 import { MongoClient, ObjectId, type Collection, type Db } from "mongodb";
+import { cityFromAddress } from "./cities";
+import { slugify } from "./slug";
 import type { Deal, DealInput, Venue, VenueInput } from "./types";
 
 /** Venues with at least this many reports are hidden from listings (except from their author). */
@@ -11,12 +13,16 @@ type VenueDoc = {
   _id: ObjectId;
   name: string;
   address: string;
+  /** Display name of the city, derived from the address (see cityFromAddress). */
+  city?: string | null;
   lat: number;
   lng: number;
   tags: string[];
   priceLevel: number;
   photoUrl: string | null;
   rating: number | null;
+  menuUrl?: string | null;
+  websiteUrl?: string | null;
   addedBy: string;
   addedByImage: string | null;
   /** `google:<account id>` when added signed-in, otherwise the anonymous device id */
@@ -25,6 +31,9 @@ type VenueDoc = {
   deals: DealInput[];
   likes: string[];
   reports: { actor: string; reason: string; at: Date }[];
+  /** Set on imported venues: origin site and stable per-source key (e.g. "hpyhr:<place id>"). */
+  source?: string;
+  sourceSlug?: string;
 };
 
 // Cache the client across dev hot-reloads to avoid piling up connections.
@@ -47,6 +56,12 @@ async function venuesCol(): Promise<Collection<VenueDoc>> {
   return (await getDb()).collection<VenueDoc>("app");
 }
 
+/** Low-level access for server-side import/discovery tooling. */
+export async function venuesCollection(): Promise<Collection<VenueDoc>> {
+  return venuesCol();
+}
+export type { VenueDoc };
+
 function toVenue(doc: VenueDoc, actor: string): Venue {
   const id = doc._id.toHexString();
   const deals: Deal[] = doc.deals.map((d, i) => ({ ...d, id: `${id}-${i}`, venueId: id }));
@@ -54,12 +69,15 @@ function toVenue(doc: VenueDoc, actor: string): Venue {
     id,
     name: doc.name,
     address: doc.address,
+    city: doc.city ?? null,
     lat: doc.lat,
     lng: doc.lng,
     tags: doc.tags,
     priceLevel: doc.priceLevel,
     photoUrl: doc.photoUrl,
     rating: doc.rating,
+    menuUrl: doc.menuUrl ?? null,
+    websiteUrl: doc.websiteUrl ?? null,
     addedBy: doc.addedBy,
     addedByImage: doc.addedByImage,
     createdAt: doc.createdAt.toISOString(),
@@ -87,6 +105,82 @@ export async function listVenues(actor: string): Promise<Venue[]> {
   return docs.map((d) => toVenue(d, actor));
 }
 
+// ---------- dismissed discovery candidates ----------
+
+type DismissedPlaceDoc = { _id: string; name: string; reason: string; at: Date };
+
+async function dismissedCol(): Promise<Collection<DismissedPlaceDoc>> {
+  return (await getDb()).collection<DismissedPlaceDoc>("dismissed_places");
+}
+
+/** Hides a Places candidate from future Discover searches ("manual" reject or "no-offers"). */
+export async function dismissPlace(placeId: string, name: string, reason: string): Promise<void> {
+  await (await dismissedCol()).updateOne(
+    { _id: placeId },
+    { $set: { name, reason, at: new Date() } },
+    { upsert: true }
+  );
+}
+
+export async function undismissPlace(placeId: string): Promise<void> {
+  await (await dismissedCol()).deleteOne({ _id: placeId });
+}
+
+export async function dismissedPlaceIds(): Promise<Set<string>> {
+  const docs = await (await dismissedCol()).find({}).project({ _id: 1 }).toArray();
+  return new Set(docs.map((d) => d._id as string));
+}
+
+// ---------- city indexing tracker (admin SEO tab) ----------
+
+type CityIndexDoc = { _id: string; name: string; submitted: boolean; at: Date };
+
+async function cityIndexCol(): Promise<Collection<CityIndexDoc>> {
+  return (await getDb()).collection<CityIndexDoc>("city_index");
+}
+
+/** slug → whether the admin marked the city page as submitted to Search Console. */
+export async function cityIndexStatuses(): Promise<Record<string, boolean>> {
+  const docs = await (await cityIndexCol()).find({}).toArray();
+  return Object.fromEntries(docs.map((d) => [d._id, d.submitted]));
+}
+
+export async function setCityIndexStatus(
+  slug: string,
+  name: string,
+  submitted: boolean
+): Promise<void> {
+  await (await cityIndexCol()).updateOne(
+    { _id: slug },
+    { $set: { name, submitted, at: new Date() } },
+    { upsert: true }
+  );
+}
+
+export type CityCount = { name: string; slug: string; count: number };
+
+/** Cities that actually have (non-hidden) venues, busiest first — drives the dynamic /[city] pages. */
+export async function listCityCounts(): Promise<CityCount[]> {
+  const col = await venuesCol();
+  const rows = await col
+    .aggregate<{ _id: string; count: number }>([
+      {
+        $match: {
+          city: { $type: "string", $ne: "" },
+          [`reports.${REPORT_HIDE_THRESHOLD - 1}`]: { $exists: false },
+        },
+      },
+      { $group: { _id: "$city", count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+    ])
+    .toArray();
+  return rows.map((r) => ({ name: r._id, slug: slugify(r._id), count: r.count }));
+}
+
+export async function cityBySlug(slug: string): Promise<CityCount | null> {
+  return (await listCityCounts()).find((c) => c.slug === slug) ?? null;
+}
+
 export async function countRecentSubmissions(actor: string): Promise<number> {
   const col = await venuesCol();
   return col.countDocuments({
@@ -105,6 +199,7 @@ export async function createVenue(
     _id: new ObjectId(),
     name: input.name,
     address: input.address,
+    city: cityFromAddress(input.address),
     lat: input.lat,
     lng: input.lng,
     tags: input.tags,
@@ -319,6 +414,29 @@ export async function recordEvents(events: EventInput[]): Promise<void> {
   await (await eventsCol()).insertMany(events, { ordered: false });
 }
 
+// Admin devices are excluded from analytics: the dashboard would otherwise be
+// dominated by the owner's own clicks.
+
+async function excludedCol(): Promise<Collection<{ _id: string; at: Date }>> {
+  return (await getDb()).collection<{ _id: string; at: Date }>("excluded_devices");
+}
+
+/** Marks a device as excluded and purges everything it already recorded. Returns purged event count. */
+export async function excludeDevice(did: string): Promise<number> {
+  await (await excludedCol()).updateOne(
+    { _id: did },
+    { $set: { at: new Date() } },
+    { upsert: true }
+  );
+  const r = await (await eventsCol()).deleteMany({ did });
+  return r.deletedCount;
+}
+
+async function excludedDids(): Promise<string[]> {
+  const docs = await (await excludedCol()).find({}).toArray();
+  return docs.map((d) => d._id);
+}
+
 export type SessionSummary = {
   sid: string;
   did: string;
@@ -344,7 +462,7 @@ export async function listSessions(since: Date, limit = 200): Promise<SessionSum
       entryPath: string;
       ua: string;
     }>([
-      { $match: { ts: { $gte: since } } },
+      { $match: { ts: { $gte: since }, did: { $nin: await excludedDids() } } },
       { $sort: { ts: 1 } },
       {
         $group: {
@@ -376,11 +494,18 @@ export async function listSessions(since: Date, limit = 200): Promise<SessionSum
 }
 
 export async function countEvents(since: Date, type: TrackType): Promise<number> {
-  return (await eventsCol()).countDocuments({ ts: { $gte: since }, type });
+  return (await eventsCol()).countDocuments({
+    ts: { $gte: since },
+    type,
+    did: { $nin: await excludedDids() },
+  });
 }
 
 export async function countSessions(since: Date): Promise<number> {
-  const ids = await (await eventsCol()).distinct("sid", { ts: { $gte: since } });
+  const ids = await (await eventsCol()).distinct("sid", {
+    ts: { $gte: since },
+    did: { $nin: await excludedDids() },
+  });
   return ids.length;
 }
 
@@ -389,7 +514,7 @@ export type CountedRow = { key: string; count: number };
 export async function topPaths(since: Date, limit = 10): Promise<CountedRow[]> {
   const rows = await (await eventsCol())
     .aggregate<{ _id: string; count: number }>([
-      { $match: { ts: { $gte: since }, type: "view" } },
+      { $match: { ts: { $gte: since }, type: "view", did: { $nin: await excludedDids() } } },
       { $group: { _id: "$path", count: { $sum: 1 } } },
       { $sort: { count: -1 } },
       { $limit: limit },
@@ -401,7 +526,7 @@ export async function topPaths(since: Date, limit = 10): Promise<CountedRow[]> {
 export async function topClicks(since: Date, limit = 15): Promise<CountedRow[]> {
   const rows = await (await eventsCol())
     .aggregate<{ _id: { label: string | null; path: string }; count: number }>([
-      { $match: { ts: { $gte: since }, type: "click" } },
+      { $match: { ts: { $gte: since }, type: "click", did: { $nin: await excludedDids() } } },
       { $group: { _id: { label: "$label", path: "$path" }, count: { $sum: 1 } } },
       { $sort: { count: -1 } },
       { $limit: limit },

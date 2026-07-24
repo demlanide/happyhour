@@ -116,6 +116,25 @@ export default function ProfilePage() {
         </section>
       )}
 
+      <a
+        href="mailto:hello@happyeverhour.com?subject=Hello%20from%20HappyEverHour"
+        className="flex items-center gap-3 rounded-3xl bg-card p-5 ring-1 ring-black/[0.04] transition hover:shadow-[0_6px_20px_rgba(31,33,36,0.08)]"
+      >
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-accent/10 text-accent">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="2.5" />
+            <path d="m4 7 8 6 8-6" />
+          </svg>
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold">Get in touch</span>
+          <span className="block text-[13px] text-ink-soft">
+            Feedback, a wrong listing, or a partnership? hello@happyeverhour.com
+          </span>
+        </span>
+        <span className="shrink-0 text-[13px] font-semibold text-accent">Email →</span>
+      </a>
+
       <p className="px-1 text-[13px] leading-5 text-ink-soft">
         {authEnabled
           ? "happyhour is a community project — every spot is added by locals like you. Sign in with Google to keep your spots and likes on any device; saved places stay in this browser."

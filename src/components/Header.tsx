@@ -5,16 +5,8 @@ import { useState } from "react";
 import { useApp } from "@/state/AppContext";
 import SearchOverlay from "./SearchOverlay";
 
-function greeting(d: Date): string {
-  const h = d.getHours();
-  if (h < 5) return "Good evening,";
-  if (h < 12) return "Good morning,";
-  if (h < 18) return "Good afternoon,";
-  return "Good evening,";
-}
-
 export default function Header() {
-  const { favoritesOnly, setFavoritesOnly, minuteTick, setSearch, city } = useApp();
+  const { favoritesOnly, setFavoritesOnly, setSearch, city } = useApp();
   const [searchOpen, setSearchOpen] = useState(false);
   const searchActive = searchOpen;
 
@@ -26,10 +18,8 @@ export default function Header() {
   return (
     <div className="space-y-4">
       <header className="flex items-center gap-3 px-1 pt-2">
-        <span className="font-serif text-4xl font-bold leading-none">h</span>
-        <span className="h-8 w-px bg-line" aria-hidden />
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] leading-4 text-ink-soft">{greeting(minuteTick)}</p>
+          <p className="text-[13px] leading-4 text-ink-soft">Happy hour</p>
           <p className="font-serif truncate text-xl font-bold leading-6">{city ?? "Vancouver"}</p>
         </div>
         <button
