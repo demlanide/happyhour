@@ -391,6 +391,8 @@ export type EventInput = {
   label: string | null;
   href: string | null;
   ua: string;
+  /** Approximate visitor location from the host's IP geo headers, e.g. "Vancouver, BC". */
+  geo: string | null;
   ts: Date;
 };
 
@@ -447,6 +449,7 @@ export type SessionSummary = {
   clicks: number;
   entryPath: string;
   ua: string;
+  geo: string | null;
 };
 
 export async function listSessions(since: Date, limit = 200): Promise<SessionSummary[]> {
@@ -461,6 +464,7 @@ export async function listSessions(since: Date, limit = 200): Promise<SessionSum
       clicks: number;
       entryPath: string;
       ua: string;
+      geo: string | null;
     }>([
       { $match: { ts: { $gte: since }, did: { $nin: await excludedDids() } } },
       { $sort: { ts: 1 } },
@@ -474,6 +478,8 @@ export async function listSessions(since: Date, limit = 200): Promise<SessionSum
           clicks: { $sum: { $cond: [{ $eq: ["$type", "click"] }, 1, 0] } },
           entryPath: { $first: "$path" },
           ua: { $first: "$ua" },
+          // first non-null geo seen in the session
+          geo: { $first: { $ifNull: ["$geo", null] } },
         },
       },
       { $sort: { lastAt: -1 } },
@@ -490,6 +496,7 @@ export async function listSessions(since: Date, limit = 200): Promise<SessionSum
     clicks: r.clicks,
     entryPath: r.entryPath,
     ua: r.ua,
+    geo: r.geo ?? null,
   }));
 }
 
@@ -548,12 +555,13 @@ export type SessionEvent = {
 
 export async function getSessionEvents(
   sid: string
-): Promise<{ events: SessionEvent[]; ua: string; did: string } | null> {
+): Promise<{ events: SessionEvent[]; ua: string; did: string; geo: string | null } | null> {
   const docs = await (await eventsCol()).find({ sid }).sort({ ts: 1 }).limit(2000).toArray();
   if (docs.length === 0) return null;
   return {
     ua: docs[0].ua,
     did: docs[0].did,
+    geo: docs.find((d) => d.geo)?.geo ?? null,
     events: docs.map((d) => ({
       type: d.type,
       path: d.path,

@@ -28,9 +28,12 @@ export default async function SessionPage({
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Meta label="Started" value={fmtWhen(data.events[0].ts)} />
         <Meta label="Duration" value={fmtDuration(Math.round((last - first) / 1000))} />
+        <Meta label="Location" value={data.geo ? `📍 ${data.geo}` : "unknown"} />
         <Meta label="Device" value={deviceOf(data.ua)} />
-        <Meta label="Device id" value={data.did ? `…${data.did.slice(-8)}` : "unknown"} />
       </div>
+      <p className="mt-2 text-[12px] text-ink-soft/70">
+        Device id: {data.did ? `…${data.did.slice(-8)}` : "unknown"}
+      </p>
 
       <p className="mt-4 max-w-full truncate text-[12px] text-ink-soft" title={data.ua}>
         {data.ua}

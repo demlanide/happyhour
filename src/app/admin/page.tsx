@@ -69,6 +69,7 @@ export default async function AdminOverview() {
                 <th className="px-4 py-3 font-semibold">Duration</th>
                 <th className="px-4 py-3 font-semibold">Views</th>
                 <th className="px-4 py-3 font-semibold">Clicks</th>
+                <th className="px-4 py-3 font-semibold">Location</th>
                 <th className="px-4 py-3 font-semibold">Entry page</th>
                 <th className="px-4 py-3 font-semibold">Device</th>
               </tr>
@@ -76,7 +77,7 @@ export default async function AdminOverview() {
             <tbody>
               {sessions.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-ink-soft">
+                  <td colSpan={7} className="px-4 py-6 text-center text-ink-soft">
                     No visits recorded yet — open the site in another tab and refresh.
                   </td>
                 </tr>
@@ -91,6 +92,9 @@ export default async function AdminOverview() {
                   <td className="px-4 py-2.5">{fmtDuration(s.durationSec)}</td>
                   <td className="px-4 py-2.5">{s.views}</td>
                   <td className="px-4 py-2.5">{s.clicks}</td>
+                  <td className="px-4 py-2.5">
+                    {s.geo ? `📍 ${s.geo}` : <span className="text-ink-soft/50">—</span>}
+                  </td>
                   <td className="max-w-[180px] truncate px-4 py-2.5 text-ink-soft">{s.entryPath}</td>
                   <td className="px-4 py-2.5">{deviceOf(s.ua)}</td>
                 </tr>

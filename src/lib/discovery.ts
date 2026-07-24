@@ -494,6 +494,26 @@ function findPdfUrls(html: string, baseUrl: string): string[] {
   );
 }
 
+// Restaurant/bar-specific words (generic nav "menu" deliberately excluded — an
+// off-topic org site like mooseintl.org has "menu" 445× but none of these).
+const VENUE_WORDS = [
+  "cocktail", "appetizer", "entree", "entrée", "reservation", "brunch", "aperitivo",
+  "wine list", "drink menu", "food menu", "draught", "draft beer", "tapas", "charcuterie",
+  "raw bar", "small plates", "prix fixe", "oyster", "mimosa", "sangria", "dining",
+  "nachos", "burger", "taco", "pizza", "wings", "poutine", "highball", "pint",
+];
+const DRINK_PRICE = /\$\s?\d+(?:[.¼½¾]\d*)?\s*(?:\/\s*)?(beer|wine|cocktail|draft|draught|highball|pint|glass|oz|lager|sangria|mimosa|caesar)/i;
+
+/** Cheap check that a page is actually a restaurant/bar site worth deep-crawling. */
+function venueSignal(html: string): boolean {
+  const h = html.toLowerCase();
+  if (/happy\s*-?\s*hour/.test(h)) return true;
+  if (DRINK_PRICE.test(html)) return true;
+  let hits = 0;
+  for (const w of VENUE_WORDS) if (h.includes(w) && ++hits >= 2) return true;
+  return false;
+}
+
 function findMenuLinks(
   html: string,
   baseUrl: string,
@@ -657,6 +677,24 @@ export async function extractCandidate(c: Candidate): Promise<ExtractOutcome> {
     scored.set(url, score);
   }
   const isPdf = (url: string) => /\.pdf(\?|$)/i.test(url);
+
+  // Early relevance gate: if the homepage shows no restaurant signal AND offers
+  // no genuine happy-hour / menu link to follow, this is an off-topic site
+  // (national org directory, chain HQ, etc.) — bail before the slow crawl.
+  // NB: check link PATHS for menu keywords, not the score — a venue name that
+  // matches the domain (Moose Lodge ⇢ mooseintl.org) name-boosts every org link.
+  const hasMenuishLink = [...scored.keys()].some((u) => {
+    try {
+      return /happy|menu|special|drink|hh|food/i.test(new URL(u).pathname);
+    } catch {
+      return false;
+    }
+  });
+  const MENUISH = /menu|happy|special|drink|food|hh|feature/i;
+  const menuPdfInHtml = findPdfUrls(site.html, site.finalUrl).some((u) => MENUISH.test(u));
+  if (!venueSignal(site.html) && !hasMenuishLink && !menuPdfInHtml) {
+    return { ok: false, reason: "no-schedule" };
+  }
   const fetched = new Map<string, { html: string; finalUrl: string; score: number }>();
   const level1 = [...scored.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
   for (const [url, score] of level1) {
@@ -753,7 +791,10 @@ export async function extractCandidate(c: Candidate): Promise<ExtractOutcome> {
       ...pageList.flatMap((pg) => findPdfUrls(pg.html, pg.finalUrl)),
     ];
     const seenPdf = new Set<string>();
-    const uniquePdfs = pdfs.filter((u) => !seenPdf.has(u) && seenPdf.add(u));
+    // Menu-ish PDFs only — skip ritual handbooks, brochures, waivers, etc.
+    const uniquePdfs = pdfs.filter(
+      (u) => /menu|happy|special|drink|food|hh|feature/i.test(u) && !seenPdf.has(u) && seenPdf.add(u)
+    );
     for (const pdf of uniquePdfs.slice(0, 3)) {
       const fromPdf = await aiExtractDealsFromPdf(pdf, c.name);
       if (fromPdf && fromPdf.length > 0) {
@@ -782,10 +823,12 @@ export async function extractCandidate(c: Candidate): Promise<ExtractOutcome> {
   }
 
   // Headless-browser fallback: JS-rendered location pickers and image-only
-  // menus are invisible to plain fetch. Render the most promising pages, retry
-  // AI on the rendered text, chase newly revealed same-host menu links, and as
-  // a last resort read menu images with the vision model.
-  if (chosen.length === 0 && aiEnabled()) {
+  // menus are invisible to plain fetch. This is the slow path (browser launch +
+  // page loads), so only spend it when a fetched page actually looks like a
+  // restaurant/bar — off-topic sites already bailed at the early gate, but a
+  // sparse-but-real venue site can still reach here.
+  const relevant = pageList.some((pg) => venueSignal(pg.html));
+  if (chosen.length === 0 && aiEnabled() && relevant) {
     const renderTargets = [
       ...[...fetched.entries()].sort((a, b) => b[1].score - a[1].score).map(([url]) => url),
       site.finalUrl,

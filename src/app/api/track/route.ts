@@ -3,6 +3,30 @@ import { recordEvents, type EventInput, type TrackType } from "@/lib/db";
 
 const TYPES = new Set<string>(["view", "click", "ping"]);
 
+/**
+ * Approximate visitor location from the host's IP geo headers — Vercel sets
+ * x-vercel-ip-city / -country-region / -country on every request (Cloudflare
+ * and others use similar names). Null locally / when unavailable. City is
+ * URL-encoded by Vercel. Formats as "Vancouver, BC".
+ */
+function geoFromHeaders(req: NextRequest): string | null {
+  const h = req.headers;
+  const raw =
+    h.get("x-vercel-ip-city") ?? h.get("cf-ipcity") ?? h.get("x-geo-city") ?? "";
+  let city = "";
+  try {
+    city = decodeURIComponent(raw).trim();
+  } catch {
+    city = raw.trim();
+  }
+  const region =
+    h.get("x-vercel-ip-country-region") ?? h.get("x-geo-region") ?? "";
+  const country = h.get("x-vercel-ip-country") ?? h.get("cf-ipcountry") ?? "";
+  if (!city && !region && !country) return null;
+  const tail = (region || country).trim();
+  return (city ? (tail ? `${city}, ${tail}` : city) : tail).slice(0, 80) || null;
+}
+
 type WireEvent = {
   type?: string;
   path?: string;
@@ -24,6 +48,7 @@ export async function POST(req: NextRequest) {
   }
 
   const ua = (req.headers.get("user-agent") ?? "").slice(0, 240);
+  const geo = geoFromHeaders(req);
   const now = Date.now();
   const docs: EventInput[] = [];
   for (const e of body.events.slice(0, 100)) {
@@ -40,6 +65,7 @@ export async function POST(req: NextRequest) {
       label: typeof e.label === "string" ? e.label.slice(0, 120) : null,
       href: typeof e.href === "string" ? e.href.slice(0, 200) : null,
       ua,
+      geo,
       ts: new Date(t),
     });
   }
