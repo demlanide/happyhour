@@ -9,7 +9,6 @@ import {
   type CountedRow,
 } from "@/lib/db";
 import { SITE_URL } from "@/lib/site";
-import CopyPath from "./CopyPath";
 import { deviceOf, fmtDuration, fmtWhen } from "./format";
 
 export const dynamic = "force-dynamic";
@@ -126,7 +125,15 @@ export default async function AdminOverview() {
                     )}
                   </td>
                   <td className="px-4 py-2.5">
-                    <CopyPath path={s.entryPath} siteUrl={SITE_URL} />
+                    <a
+                      href={`${SITE_URL}${s.entryPath}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={`${SITE_URL}${s.entryPath}`}
+                      className="block max-w-[220px] truncate text-ink-soft underline-offset-2 transition hover:text-accent hover:underline"
+                    >
+                      {s.entryPath}
+                    </a>
                   </td>
                   <td className="px-4 py-2.5">
                     {!s.fromSeo ? (
@@ -147,8 +154,8 @@ export default async function AdminOverview() {
         </div>
         <p className="mt-2 text-[12px] text-ink-soft">
           Times in Vancouver time. Click the start time for the full click path, or an entry page to
-          copy its link. “Went to app” tracks whether an SEO landing (city / venue page) made it into
-          the map or list.
+          open it. “Went to app” tracks whether an SEO landing (city / venue page) made it into the
+          map or list.
         </p>
       </section>
     </div>

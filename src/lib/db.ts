@@ -333,7 +333,60 @@ export async function listDealReports(): Promise<{ open: DealReport[]; resolved:
 }
 
 export async function countOpenDealReports(): Promise<number> {
-  return (await dealReportsCol()).countDocuments({ status: "open" });
+  const [deals, venues] = await Promise.all([
+    (await dealReportsCol()).countDocuments({ status: "open" }),
+    (await venuesCol()).countDocuments({ "reports.0": { $exists: true } }),
+  ]);
+  return deals + venues;
+}
+
+// ---------- venue-level reports ("Something off about this listing?") ----------
+
+export type VenueReport = {
+  venueId: string;
+  venueName: string;
+  address: string;
+  /** Auto-hidden from listings because it hit REPORT_HIDE_THRESHOLD. */
+  hidden: boolean;
+  reports: { actor: string; reason: string; at: string }[];
+};
+
+/** Venues flagged by the listing-level report button, most-reported first. */
+export async function listVenueReports(): Promise<VenueReport[]> {
+  const docs = await (await venuesCol())
+    .find({ "reports.0": { $exists: true } })
+    .project<Pick<VenueDoc, "_id" | "name" | "address" | "reports">>({
+      name: 1,
+      address: 1,
+      reports: 1,
+    })
+    .toArray();
+  return docs
+    .map((d) => ({
+      venueId: d._id.toHexString(),
+      venueName: d.name,
+      address: d.address,
+      hidden: d.reports.length >= REPORT_HIDE_THRESHOLD,
+      reports: d.reports
+        .map((r) => ({ actor: r.actor, reason: r.reason, at: r.at.toISOString() }))
+        .sort((a, b) => b.at.localeCompare(a.at)),
+    }))
+    .sort((a, b) => b.reports.length - a.reports.length);
+}
+
+/** "dismiss" clears the flags (venue reappears); "delete" removes the venue entirely. */
+export async function resolveVenueReport(
+  venueId: string,
+  action: "dismiss" | "delete"
+): Promise<boolean> {
+  if (!ObjectId.isValid(venueId)) return false;
+  const col = await venuesCol();
+  const _id = new ObjectId(venueId);
+  const res =
+    action === "delete"
+      ? await col.deleteOne({ _id })
+      : await col.updateOne({ _id }, { $set: { reports: [] } });
+  return ("deletedCount" in res ? res.deletedCount : res.matchedCount) > 0;
 }
 
 /**
