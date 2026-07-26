@@ -123,6 +123,25 @@ body {
 .hh-pin--selected::before {
   background: #fff;
 }
+
+/* Dots on the frozen SEO map preview (MapTeaser) */
+.hh-teaser-pin {
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  background: var(--ink-soft);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(31, 33, 36, 0.35);
+}
+.hh-teaser-pin--live {
+  background: var(--live);
+}
+.hh-teaser-pin--primary {
+  width: 18px;
+  height: 18px;
+  background: var(--accent);
+  box-shadow: 0 0 0 6px rgba(74, 125, 251, 0.25), 0 2px 8px rgba(31, 33, 36, 0.35);
+}
 .hh-pin__name {
   display: block;
   font-family: var(--font-fraunces), Georgia, serif;

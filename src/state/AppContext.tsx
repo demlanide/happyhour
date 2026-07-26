@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -111,7 +112,15 @@ function makeDeviceId(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Routes that are the interactive app; everything else is a crawlable SEO page. */
+const APP_ROUTES = new Set(["/", "/map", "/add", "/profile"]);
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  // SEO pages (city / venue) must stay light and must NOT prompt for location:
+  // a visitor arriving from Google gets a permission popup before they've read
+  // anything, and the full venue payload (~1 MB) hurts Core Web Vitals.
+  const isAppRoute = APP_ROUTES.has(pathname);
   const [ready, setReady] = useState(false);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [loading, setLoading] = useState(true);
@@ -154,8 +163,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Auth config + current session.
+  // Auth config + current session — only the app shows sign-in state.
   useEffect(() => {
+    if (!isAppRoute) return;
     void (async () => {
       try {
         const [cfgRes, sesRes] = await Promise.all([
@@ -226,15 +236,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(t);
   }, []);
 
-  // Ask for location once (silently ignore refusal).
+  // Ask for location once, and only inside the app (silently ignore refusal).
   useEffect(() => {
-    if (!("geolocation" in navigator)) return;
+    if (!isAppRoute || !("geolocation" in navigator)) return;
     navigator.geolocation.getCurrentPosition(
       (p) => setUserPos({ lat: p.coords.latitude, lng: p.coords.longitude }),
       () => {},
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }
     );
-  }, []);
+  }, [isAppRoute]);
 
   const refresh = useCallback(async () => {
     let id = "";
@@ -255,8 +265,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (ready) void refresh();
-  }, [ready, refresh]);
+    if (!ready) return;
+    // The ~1 MB venue list is only needed by the app itself.
+    if (!isAppRoute) {
+      setLoading(false);
+      return;
+    }
+    void refresh();
+  }, [ready, refresh, isAppRoute]);
 
   const setNickname = useCallback((n: string) => {
     setNicknameState(n);

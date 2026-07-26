@@ -8,10 +8,12 @@ import {
   formatTimeRange,
   liveWindowAt,
   vancouverNow,
+  venueStatusAt,
 } from "@/lib/schedule";
 import { SITE_URL } from "@/lib/site";
 import { idFromSlug, slugify, venuePath } from "@/lib/slug";
 import DealReportButton from "@/components/DealReportButton";
+import MapTeaser from "@/components/MapTeaser";
 
 export const dynamic = "force-dynamic";
 
@@ -44,11 +46,16 @@ export default async function VenuePage({ params }: Props) {
   if (`/venue/${slug}` !== canonical) redirect(canonical);
 
   const city = venue.city;
-  const nearby = (await listVenues(""))
+  const withDistance = (await listVenues(""))
     .filter((v) => v.id !== venue.id)
     .map((v) => ({ v, d: distanceKm(venue.lat, venue.lng, v.lat, v.lng) }))
-    .sort((a, b) => a.d - b.d)
-    .slice(0, 5);
+    .sort((a, b) => a.d - b.d);
+  const nearby = withDistance.slice(0, 5);
+  // Live-right-now count within a walkable radius — the hook for the app CTA.
+  const now = vancouverNow();
+  const liveNearby = withDistance.filter(
+    ({ v, d }) => d <= 2 && venueStatusAt(v, now).kind === "live"
+  ).length;
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -126,13 +133,46 @@ export default async function VenuePage({ params }: Props) {
         </ul>
       </section>
 
-      <div className="mt-6 flex flex-wrap gap-3">
-        <Link
-          href="/"
-          className="rounded-full bg-accent px-5 py-3 text-[14px] font-bold text-white shadow-[0_4px_14px_rgba(74,125,251,0.35)] transition hover:opacity-90"
-        >
-          See what&apos;s live near you →
-        </Link>
+      <Link
+        href="/"
+        className="group mt-6 block rounded-[28px] bg-accent p-5 text-white shadow-[0_8px_28px_rgba(74,125,251,0.4)] transition hover:opacity-95 sm:p-6"
+      >
+        <span className="block text-xl font-bold leading-snug sm:text-2xl">
+          {liveNearby > 0
+            ? `🍸 ${liveNearby} more happy hour${liveNearby === 1 ? " is" : "s are"} live near ${venue.name} right now`
+            : `🍸 See every happy hour near ${venue.name}`}
+        </span>
+        <span className="mt-1.5 block text-[15px] font-medium text-white/85">
+          Live map of deals around you, sorted by distance, with countdowns to last call.
+        </span>
+        {(venue.lat !== 0 || venue.lng !== 0) && (
+          <MapTeaser
+            lat={venue.lat}
+            lng={venue.lng}
+            zoom={15}
+            className="mt-4 h-36 sm:h-44"
+            pins={[
+              { lat: venue.lat, lng: venue.lng, primary: true },
+              ...withDistance
+                .filter(({ v }) => v.lat !== 0 || v.lng !== 0)
+                .slice(0, 19)
+                .map(({ v }) => ({
+                  lat: v.lat,
+                  lng: v.lng,
+                  live: venueStatusAt(v, now).kind === "live",
+                })),
+            ]}
+          />
+        )}
+        <span className="mt-4 inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[14px] font-bold text-accent shadow-sm transition group-hover:shadow-md">
+          Open the live map
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M5 12h14M13 6l6 6-6 6" />
+          </svg>
+        </span>
+      </Link>
+
+      <div className="mt-4 flex flex-wrap gap-3">
         {(venue.menuUrl ?? venue.websiteUrl) && (
           <a
             href={venue.menuUrl ?? venue.websiteUrl ?? undefined}

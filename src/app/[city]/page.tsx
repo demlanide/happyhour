@@ -10,6 +10,7 @@ import {
 } from "@/lib/schedule";
 import { SITE_URL } from "@/lib/site";
 import { venuePath } from "@/lib/slug";
+import MapTeaser from "@/components/MapTeaser";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,8 @@ export default async function CityPage({ params }: Props) {
 
   const now = vancouverNow();
   const liveCount = venues.filter((v) => venueStatusAt(v, now).kind === "live").length;
+  // A few imported venues never got coordinates; they'd drag the map centre to (0,0).
+  const mapped = venues.filter((v) => v.lat !== 0 || v.lng !== 0);
   const otherCities = (await listCityCounts()).filter((c) => c.slug !== city.slug).slice(0, 18);
 
   const jsonLd = {
@@ -84,6 +87,17 @@ export default async function CityPage({ params }: Props) {
         <span className="mt-1.5 block text-[15px] font-medium text-white/85">
           Deals near you, sorted by distance, with live countdowns.
         </span>
+        {mapped.length > 0 && (
+          <MapTeaser
+            lat={mapped.reduce((s, v) => s + v.lat, 0) / mapped.length}
+            lng={mapped.reduce((s, v) => s + v.lng, 0) / mapped.length}
+            zoom={12}
+            className="mt-4 h-36 sm:h-44"
+            pins={mapped
+              .slice(0, 20)
+              .map((v) => ({ lat: v.lat, lng: v.lng, live: venueStatusAt(v, now).kind === "live" }))}
+          />
+        )}
         <span className="mt-4 inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[14px] font-bold text-accent shadow-sm transition group-hover:shadow-md">
           Open the live map
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
