@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Fragment } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cityBySlug, listCityCounts, listVenues } from "@/lib/db";
@@ -75,61 +76,70 @@ export default async function CityPage({ params }: Props) {
         times for every day of the week.
       </p>
 
-      <Link
-        href="/"
-        className="group mt-5 block rounded-[28px] bg-accent p-5 text-white shadow-[0_8px_28px_rgba(74,125,251,0.4)] transition hover:opacity-95 sm:p-6"
-      >
-        <span className="block text-xl font-bold leading-snug sm:text-2xl">
-          {liveCount > 0
-            ? `🍸 ${liveCount} happy hour${liveCount === 1 ? " is" : "s are"} live in ${city.name} right now`
-            : `🍸 Find happy hours near you in ${city.name}`}
-        </span>
-        <span className="mt-1.5 block text-[15px] font-medium text-white/85">
-          Deals near you, sorted by distance, with live countdowns.
-        </span>
-        {mapped.length > 0 && (
-          <MapTeaser
-            lat={mapped.reduce((s, v) => s + v.lat, 0) / mapped.length}
-            lng={mapped.reduce((s, v) => s + v.lng, 0) / mapped.length}
-            zoom={12}
-            className="mt-4 h-36 sm:h-44"
-            pins={mapped
-              .slice(0, 20)
-              .map((v) => ({ lat: v.lat, lng: v.lng, live: venueStatusAt(v, now).kind === "live" }))}
-          />
-        )}
-        <span className="mt-4 inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[14px] font-bold text-accent shadow-sm transition group-hover:shadow-md">
-          Open the live map
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M5 12h14M13 6l6 6-6 6" />
-          </svg>
-        </span>
-      </Link>
-
-      <h2 className="font-serif mt-10 text-xl font-bold">
+      <h2 className="font-serif mt-8 text-xl font-bold">
         All happy hour restaurants &amp; bars in {city.name}
       </h2>
       <ul className="mt-4 space-y-3">
-        {venues.map((v) => {
+        {venues.map((v, i) => {
           const deal = v.deals[0];
           return (
-            <li key={v.id}>
-              <Link
-                href={venuePath(v)}
-                className="block rounded-[24px] bg-card p-4 shadow-[0_1px_3px_rgba(31,33,36,0.05)] transition hover:shadow-[0_6px_20px_rgba(31,33,36,0.08)]"
-              >
-                <span className="font-serif block text-lg font-bold text-ink">{v.name}</span>
-                {deal && (
-                  <span className="mt-1 block text-[14px] leading-6 text-ink-soft">
-                    {deal.description}
-                    <span className="text-ink-soft/70">
-                      {" "}
-                      · {formatTimeRange(deal)} · {formatDealDays(deal.days)}
+            <Fragment key={v.id}>
+              <li>
+                <Link
+                  href={venuePath(v)}
+                  className="block rounded-[24px] bg-card p-4 shadow-[0_1px_3px_rgba(31,33,36,0.05)] transition hover:shadow-[0_6px_20px_rgba(31,33,36,0.08)]"
+                >
+                  <span className="font-serif block text-lg font-bold text-ink">{v.name}</span>
+                  {deal && (
+                    <span className="mt-1 block text-[14px] leading-6 text-ink-soft">
+                      {deal.description}
+                      <span className="text-ink-soft/70">
+                        {" "}
+                        · {formatTimeRange(deal)} · {formatDealDays(deal.days)}
+                      </span>
                     </span>
-                  </span>
-                )}
-              </Link>
-            </li>
+                  )}
+                </Link>
+              </li>
+              {/* The app CTA sits after a few real listings — visitors see the
+                  content they searched for before being asked to jump apps. */}
+              {i === 2 && (
+                <li className="list-none pt-2">
+                  <Link
+                    href="/"
+                    className="group block rounded-[28px] bg-accent p-5 text-white shadow-[0_8px_28px_rgba(74,125,251,0.4)] transition hover:opacity-95 sm:p-6"
+                  >
+                    <span className="block text-xl font-bold leading-snug sm:text-2xl">
+                      {liveCount > 0
+                        ? `🍸 ${liveCount} happy hour${liveCount === 1 ? " is" : "s are"} live in ${city.name} right now`
+                        : `🍸 Find happy hours near you in ${city.name}`}
+                    </span>
+                    <span className="mt-1.5 block text-[15px] font-medium text-white/85">
+                      Deals near you, sorted by distance, with live countdowns.
+                    </span>
+                    {mapped.length > 0 && (
+                      <MapTeaser
+                        lat={mapped.reduce((s, v2) => s + v2.lat, 0) / mapped.length}
+                        lng={mapped.reduce((s, v2) => s + v2.lng, 0) / mapped.length}
+                        zoom={12}
+                        className="mt-4 h-36 sm:h-44"
+                        pins={mapped.slice(0, 20).map((v2) => ({
+                          lat: v2.lat,
+                          lng: v2.lng,
+                          live: venueStatusAt(v2, now).kind === "live",
+                        }))}
+                      />
+                    )}
+                    <span className="mt-4 inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[14px] font-bold text-accent shadow-sm transition group-hover:shadow-md">
+                      Open the live map
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="M5 12h14M13 6l6 6-6 6" />
+                      </svg>
+                    </span>
+                  </Link>
+                </li>
+              )}
+            </Fragment>
           );
         })}
       </ul>

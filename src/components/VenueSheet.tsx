@@ -39,6 +39,15 @@ export default function VenueSheet() {
     [venues, openVenueId]
   );
 
+  // Deals running right now float to the top; the rest keep their order.
+  const sortedDeals = useMemo(() => {
+    const rows = (venue?.deals ?? []).map((deal) => ({
+      deal,
+      live: !!liveWindowAt(deal, effectiveAt),
+    }));
+    return rows.sort((a, b) => Number(b.live) - Number(a.live));
+  }, [venue, effectiveAt]);
+
   useEffect(() => setReportOpen(false), [openVenueId]);
 
   if (!venue) return null;
@@ -130,27 +139,36 @@ export default function VenueSheet() {
           </button>
         </div>
 
-        {/* Deals */}
+        {/* Deals — whatever is on right now comes first and is highlighted. */}
         <div className="space-y-2.5">
-          {venue.deals.map((deal) => {
-            const live = liveWindowAt(deal, effectiveAt);
-            return (
-              <div key={deal.id} className="rounded-2xl bg-cream p-4 ring-1 ring-black/[0.04]">
-                <div className="flex items-start justify-between gap-3">
-                  <p className="text-[15px] font-medium leading-snug">{deal.description}</p>
-                  {live && (
-                    <span className="shrink-0 rounded-full bg-live-soft px-2.5 py-1 text-[11px] font-bold text-live">
-                      Live
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1.5 text-[13px] text-ink-soft">
-                  {formatTimeRange(deal)} · {formatDealDays(deal.days)}
+          {sortedDeals.map(({ deal, live }) => (
+            <div
+              key={deal.id}
+              className={`rounded-2xl p-4 transition ${
+                live
+                  ? "bg-live-soft/50 ring-2 ring-live/60 shadow-[0_2px_10px_rgba(30,122,74,0.12)]"
+                  : "bg-cream ring-1 ring-black/[0.04]"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <p
+                  className={`text-[15px] leading-snug ${live ? "font-semibold text-ink" : "font-medium"}`}
+                >
+                  {deal.description}
                 </p>
-                <DealReportButton venueId={venue.id} dealId={deal.id} />
+                {live && (
+                  <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-live px-2.5 py-1 text-[11px] font-bold text-white">
+                    <span className="h-1.5 w-1.5 rounded-full bg-white" aria-hidden />
+                    Live
+                  </span>
+                )}
               </div>
-            );
-          })}
+              <p className={`mt-1.5 text-[13px] ${live ? "font-medium text-live" : "text-ink-soft"}`}>
+                {formatTimeRange(deal)} · {formatDealDays(deal.days)}
+              </p>
+              <DealReportButton venueId={venue.id} dealId={deal.id} />
+            </div>
+          ))}
         </div>
 
         {/* Tags */}

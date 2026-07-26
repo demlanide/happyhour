@@ -56,6 +56,10 @@ export default async function VenuePage({ params }: Props) {
   const liveNearby = withDistance.filter(
     ({ v, d }) => d <= 2 && venueStatusAt(v, now).kind === "live"
   ).length;
+  // Deals running right now come first and get the highlighted treatment.
+  const sortedDeals = venue.deals
+    .map((deal) => ({ deal, live: !!liveWindowAt(deal, now) }))
+    .sort((a, b) => Number(b.live) - Number(a.live));
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -110,26 +114,32 @@ export default async function VenuePage({ params }: Props) {
       <section className="mt-6">
         <h2 className="font-serif text-lg font-bold">Deals & times</h2>
         <ul className="mt-3 space-y-3">
-          {venue.deals.map((deal) => {
-            const live = liveWindowAt(deal, vancouverNow());
-            return (
-              <li key={deal.id} className="rounded-[24px] bg-card p-4 shadow-[0_1px_3px_rgba(31,33,36,0.05)]">
-                <div className="flex items-start justify-between gap-3">
-                  <p className="text-[15px] font-medium text-ink">{deal.description}</p>
-                  {live && (
-                    <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-live-soft px-2.5 py-1 text-[11px] font-bold text-live">
-                      <span className="h-1.5 w-1.5 rounded-full bg-live" aria-hidden />
-                      Live now
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 text-[13px] text-ink-soft">
-                  {formatTimeRange(deal)} · {formatDealDays(deal.days)}
+          {sortedDeals.map(({ deal, live }) => (
+            <li
+              key={deal.id}
+              className={`rounded-[24px] p-4 ${
+                live
+                  ? "bg-live-soft/50 ring-2 ring-live/60 shadow-[0_2px_10px_rgba(30,122,74,0.12)]"
+                  : "bg-card shadow-[0_1px_3px_rgba(31,33,36,0.05)]"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <p className={`text-[15px] text-ink ${live ? "font-semibold" : "font-medium"}`}>
+                  {deal.description}
                 </p>
-                <DealReportButton venueId={venue.id} dealId={deal.id} />
-              </li>
-            );
-          })}
+                {live && (
+                  <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-live px-2.5 py-1 text-[11px] font-bold text-white">
+                    <span className="h-1.5 w-1.5 rounded-full bg-white" aria-hidden />
+                    Live now
+                  </span>
+                )}
+              </div>
+              <p className={`mt-1 text-[13px] ${live ? "font-medium text-live" : "text-ink-soft"}`}>
+                {formatTimeRange(deal)} · {formatDealDays(deal.days)}
+              </p>
+              <DealReportButton venueId={venue.id} dealId={deal.id} />
+            </li>
+          ))}
         </ul>
       </section>
 
