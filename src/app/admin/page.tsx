@@ -8,6 +8,8 @@ import {
   topPaths,
   type CountedRow,
 } from "@/lib/db";
+import { SITE_URL } from "@/lib/site";
+import CopyPath from "./CopyPath";
 import { deviceOf, fmtDuration, fmtWhen } from "./format";
 
 export const dynamic = "force-dynamic";
@@ -33,10 +35,17 @@ export default async function AdminOverview() {
     sessions.length > 0
       ? Math.round(sessions.reduce((s, x) => s + x.durationSec, 0) / sessions.length)
       : 0;
+  // How well SEO landings funnel into the interactive app, and repeat visits.
+  const seoSessions = sessions.filter((s) => s.fromSeo);
+  const seoToApp = seoSessions.filter((s) => s.enteredApp).length;
+  const seoRate = seoSessions.length > 0 ? Math.round((seoToApp / seoSessions.length) * 100) : 0;
+  const returning = sessions.filter((s) => s.returning).length;
+  const returningRate =
+    sessions.length > 0 ? Math.round((returning / sessions.length) * 100) : 0;
 
   return (
     <div className="mt-6 space-y-6">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <StatCard label="Page views · 24h" value={String(views24)} sub={`${views7} in 7 days`} />
         <StatCard
           label="Sessions · 24h"
@@ -44,6 +53,16 @@ export default async function AdminOverview() {
           sub={`${sessions.length} in 7 days`}
         />
         <StatCard label="Avg session · 7d" value={fmtDuration(avgSec)} sub="first to last event" />
+        <StatCard
+          label="SEO → app · 7d"
+          value={seoSessions.length > 0 ? `${seoRate}%` : "—"}
+          sub={`${seoToApp} of ${seoSessions.length} SEO landings`}
+        />
+        <StatCard
+          label="Returning · 7d"
+          value={sessions.length > 0 ? `${returningRate}%` : "—"}
+          sub={`${returning} of ${sessions.length} sessions`}
+        />
         <Link href="/admin/moderation" className="block">
           <StatCard
             label="Open reports"
@@ -70,14 +89,16 @@ export default async function AdminOverview() {
                 <th className="px-4 py-3 font-semibold">Views</th>
                 <th className="px-4 py-3 font-semibold">Clicks</th>
                 <th className="px-4 py-3 font-semibold">Location</th>
+                <th className="px-4 py-3 font-semibold">Visitor</th>
                 <th className="px-4 py-3 font-semibold">Entry page</th>
+                <th className="px-4 py-3 font-semibold">Went to app</th>
                 <th className="px-4 py-3 font-semibold">Device</th>
               </tr>
             </thead>
             <tbody>
               {sessions.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-6 text-center text-ink-soft">
+                  <td colSpan={9} className="px-4 py-6 text-center text-ink-soft">
                     No visits recorded yet — open the site in another tab and refresh.
                   </td>
                 </tr>
@@ -95,7 +116,29 @@ export default async function AdminOverview() {
                   <td className="px-4 py-2.5">
                     {s.geo ? `📍 ${s.geo}` : <span className="text-ink-soft/50">—</span>}
                   </td>
-                  <td className="max-w-[180px] truncate px-4 py-2.5 text-ink-soft">{s.entryPath}</td>
+                  <td className="px-4 py-2.5">
+                    {s.returning ? (
+                      <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[12px] font-bold text-accent">
+                        returning
+                      </span>
+                    ) : (
+                      <span className="text-[12px] text-ink-soft">new</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <CopyPath path={s.entryPath} siteUrl={SITE_URL} />
+                  </td>
+                  <td className="px-4 py-2.5">
+                    {!s.fromSeo ? (
+                      <span className="text-[12px] text-ink-soft/60">started in app</span>
+                    ) : s.enteredApp ? (
+                      <span className="rounded-full bg-live-soft px-2 py-0.5 text-[12px] font-bold text-live">
+                        ✓ yes
+                      </span>
+                    ) : (
+                      <span className="text-[12px] font-semibold text-ending">no</span>
+                    )}
+                  </td>
                   <td className="px-4 py-2.5">{deviceOf(s.ua)}</td>
                 </tr>
               ))}
@@ -103,7 +146,9 @@ export default async function AdminOverview() {
           </table>
         </div>
         <p className="mt-2 text-[12px] text-ink-soft">
-          Times shown in Vancouver time. Click a session to see its full click path.
+          Times in Vancouver time. Click the start time for the full click path, or an entry page to
+          copy its link. “Went to app” tracks whether an SEO landing (city / venue page) made it into
+          the map or list.
         </p>
       </section>
     </div>

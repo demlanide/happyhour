@@ -439,6 +439,9 @@ async function excludedDids(): Promise<string[]> {
   return docs.map((d) => d._id);
 }
 
+/** Interactive app routes — everything else (/[city], /venue/…) is a crawlable SEO page. */
+const APP_PATHS = new Set(["/", "/map", "/add", "/profile"]);
+
 export type SessionSummary = {
   sid: string;
   did: string;
@@ -450,6 +453,12 @@ export type SessionSummary = {
   entryPath: string;
   ua: string;
   geo: string | null;
+  /** Landed on an SEO page (city/venue) rather than the app itself. */
+  fromSeo: boolean;
+  /** Reached the interactive app at some point in the session. */
+  enteredApp: boolean;
+  /** This device was seen before this session started. */
+  returning: boolean;
 };
 
 export async function listSessions(since: Date, limit = 200): Promise<SessionSummary[]> {
@@ -465,6 +474,7 @@ export async function listSessions(since: Date, limit = 200): Promise<SessionSum
       entryPath: string;
       ua: string;
       geo: string | null;
+      paths: string[];
     }>([
       { $match: { ts: { $gte: since }, did: { $nin: await excludedDids() } } },
       { $sort: { ts: 1 } },
@@ -480,24 +490,47 @@ export async function listSessions(since: Date, limit = 200): Promise<SessionSum
           ua: { $first: "$ua" },
           // first non-null geo seen in the session
           geo: { $first: { $ifNull: ["$geo", null] } },
+          paths: { $addToSet: "$path" },
         },
       },
       { $sort: { lastAt: -1 } },
       { $limit: limit },
     ])
     .toArray();
-  return rows.map((r) => ({
-    sid: r._id,
-    did: r.did,
-    startedAt: r.startedAt.toISOString(),
-    lastAt: r.lastAt.toISOString(),
-    durationSec: Math.round((r.lastAt.getTime() - r.startedAt.getTime()) / 1000),
-    views: r.views,
-    clicks: r.clicks,
-    entryPath: r.entryPath,
-    ua: r.ua,
-    geo: r.geo ?? null,
-  }));
+
+  // "Returning" = this device produced events before the session began. One
+  // extra pass over all history (not just `since`) keyed by device id.
+  const dids = [...new Set(rows.map((r) => r.did).filter(Boolean))];
+  const firstSeen = new Map<string, Date>();
+  if (dids.length > 0) {
+    const seen = await col
+      .aggregate<{ _id: string; first: Date }>([
+        { $match: { did: { $in: dids } } },
+        { $group: { _id: "$did", first: { $min: "$ts" } } },
+      ])
+      .toArray();
+    for (const s of seen) firstSeen.set(s._id, s.first);
+  }
+
+  return rows.map((r) => {
+    const first = r.did ? firstSeen.get(r.did) : undefined;
+    return {
+      sid: r._id,
+      did: r.did,
+      startedAt: r.startedAt.toISOString(),
+      lastAt: r.lastAt.toISOString(),
+      durationSec: Math.round((r.lastAt.getTime() - r.startedAt.getTime()) / 1000),
+      views: r.views,
+      clicks: r.clicks,
+      entryPath: r.entryPath,
+      ua: r.ua,
+      geo: r.geo ?? null,
+      fromSeo: !APP_PATHS.has(r.entryPath),
+      enteredApp: (r.paths ?? []).some((p) => APP_PATHS.has(p)),
+      // 60s of slack so the session's own first event doesn't count as history
+      returning: !!first && r.startedAt.getTime() - first.getTime() > 60000,
+    };
+  });
 }
 
 export async function countEvents(since: Date, type: TrackType): Promise<number> {
