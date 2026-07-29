@@ -446,6 +446,8 @@ export type EventInput = {
   ua: string;
   /** Approximate visitor location from the host's IP geo headers, e.g. "Vancouver, BC". */
   geo: string | null;
+  /** Client IP — kept so abusive scrapers can be identified and blocked. */
+  ip: string | null;
   ts: Date;
 };
 
@@ -494,6 +496,98 @@ async function excludedDids(): Promise<string[]> {
 
 /** Interactive app routes — everything else (/[city], /venue/…) is a crawlable SEO page. */
 const APP_PATHS = new Set(["/", "/map", "/add", "/profile"]);
+
+// ---------- IP blocklist (scraper / bot defence) ----------
+
+type BlockedIpDoc = { _id: string; note: string; at: Date };
+
+async function blockedIpsCol(): Promise<Collection<BlockedIpDoc>> {
+  return (await getDb()).collection<BlockedIpDoc>("blocked_ips");
+}
+
+export type BlockedIp = { ip: string; note: string; at: string };
+
+export async function listBlockedIps(): Promise<BlockedIp[]> {
+  const docs = await (await blockedIpsCol()).find({}).sort({ at: -1 }).toArray();
+  return docs.map((d) => ({ ip: d._id, note: d.note, at: d.at.toISOString() }));
+}
+
+/** Blocks an IP and purges the events it already recorded. */
+export async function blockIp(ip: string, note: string): Promise<number> {
+  await (await blockedIpsCol()).updateOne(
+    { _id: ip },
+    { $set: { note, at: new Date() } },
+    { upsert: true }
+  );
+  const r = await (await eventsCol()).deleteMany({ ip });
+  return r.deletedCount;
+}
+
+export async function unblockIp(ip: string): Promise<void> {
+  await (await blockedIpsCol()).deleteOne({ _id: ip });
+}
+
+/** Just the addresses — used by the proxy on every request (cached there). */
+export async function blockedIpList(): Promise<string[]> {
+  const docs = await (await blockedIpsCol()).find({}).project({ _id: 1 }).toArray();
+  return docs.map((d) => d._id as string);
+}
+
+export type IpStat = {
+  ip: string;
+  events: number;
+  sessions: number;
+  views: number;
+  geo: string | null;
+  ua: string;
+  firstAt: string;
+  lastAt: string;
+  blocked: boolean;
+};
+
+/** Busiest client IPs in a window — the admin's tool for spotting a scraper. */
+export async function topIps(since: Date, limit = 25): Promise<IpStat[]> {
+  const rows = await (await eventsCol())
+    .aggregate<{
+      _id: string;
+      events: number;
+      sessions: string[];
+      views: number;
+      geo: string | null;
+      ua: string;
+      firstAt: Date;
+      lastAt: Date;
+    }>([
+      { $match: { ts: { $gte: since }, ip: { $type: "string", $ne: "" } } },
+      {
+        $group: {
+          _id: "$ip",
+          events: { $sum: 1 },
+          sessions: { $addToSet: "$sid" },
+          views: { $sum: { $cond: [{ $eq: ["$type", "view"] }, 1, 0] } },
+          geo: { $first: "$geo" },
+          ua: { $first: "$ua" },
+          firstAt: { $min: "$ts" },
+          lastAt: { $max: "$ts" },
+        },
+      },
+      { $sort: { events: -1 } },
+      { $limit: limit },
+    ])
+    .toArray();
+  const blocked = new Set(await blockedIpList());
+  return rows.map((r) => ({
+    ip: r._id,
+    events: r.events,
+    sessions: r.sessions.length,
+    views: r.views,
+    geo: r.geo ?? null,
+    ua: r.ua,
+    firstAt: r.firstAt.toISOString(),
+    lastAt: r.lastAt.toISOString(),
+    blocked: blocked.has(r._id),
+  }));
+}
 
 export type SessionSummary = {
   sid: string;

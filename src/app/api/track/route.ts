@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ipFromHeaders } from "@/lib/client-ip";
 import { recordEvents, type EventInput, type TrackType } from "@/lib/db";
 
 const TYPES = new Set<string>(["view", "click", "ping"]);
@@ -49,6 +50,7 @@ export async function POST(req: NextRequest) {
 
   const ua = (req.headers.get("user-agent") ?? "").slice(0, 240);
   const geo = geoFromHeaders(req);
+  const ip = ipFromHeaders(req);
   const now = Date.now();
   const docs: EventInput[] = [];
   for (const e of body.events.slice(0, 100)) {
@@ -66,6 +68,7 @@ export async function POST(req: NextRequest) {
       href: typeof e.href === "string" ? e.href.slice(0, 200) : null,
       ua,
       geo,
+      ip,
       ts: new Date(t),
     });
   }
