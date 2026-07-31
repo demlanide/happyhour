@@ -1,13 +1,17 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { classifyUa, rateCheck, RATE_LIMIT } from "@/lib/bot-defence";
 import { ipFromHeaders } from "@/lib/client-ip";
-import { blockedIpList } from "@/lib/db";
+import { autoBlockIp, blockedIpList } from "@/lib/db";
 
 /**
- * Blocks abusive clients (scrapers hammering the venue pages) before they reach
- * the app. Runs on the Node.js runtime — the default for Proxy in Next 16 — so
- * it can read the blocklist straight from Mongo. The list is cached in module
- * memory for a minute; a new block takes effect within that window.
+ * Front door for every request: drops known scrapers, rate-limits flooders and
+ * escalates repeat offenders to a temporary block, before anything reaches the
+ * app. Runs on the Node.js runtime — the default for Proxy in Next 16 — so it
+ * can read the blocklist straight from Mongo.
+ *
+ * Search crawlers bypass all of it (see bot-defence). Any failure fails open:
+ * the site staying up matters more than a bot getting through.
  */
 const TTL_MS = 60_000;
 const cache = globalThis as typeof globalThis & {
@@ -22,19 +26,49 @@ async function blockedIps(): Promise<Set<string>> {
     cache._hhBlocked = { at: now, ips };
     return ips;
   } catch {
-    // DB hiccup must never take the site down — fail open.
     return cache._hhBlocked?.ips ?? new Set();
   }
 }
 
+const deny = (status: number, body: string, retryAfter?: number) =>
+  new NextResponse(body, {
+    status,
+    headers: {
+      "cache-control": "no-store",
+      ...(retryAfter ? { "retry-after": String(retryAfter) } : {}),
+    },
+  });
+
 export async function proxy(req: NextRequest) {
+  const ua = req.headers.get("user-agent") ?? "";
+  const verdict = classifyUa(ua);
+  // Search engines and link previews: never throttled, never blocked.
+  if (verdict === "good-bot") return NextResponse.next();
+
   const ip = ipFromHeaders(req);
-  if (ip && (await blockedIps()).has(ip)) {
-    return new NextResponse("Forbidden", {
-      status: 403,
-      headers: { "cache-control": "no-store" },
-    });
+
+  // Scraper toolkits and SEO harvesters. Only enforced in production so local
+  // testing (curl, Playwright) keeps working.
+  if (verdict === "bad-bot" && process.env.NODE_ENV === "production") {
+    return deny(403, "Forbidden");
   }
+
+  if (!ip) return NextResponse.next();
+
+  if ((await blockedIps()).has(ip)) return deny(403, "Forbidden");
+
+  const rate = rateCheck(ip);
+  if (rate.block) {
+    // Escalate: persist so every instance blocks it, and clear the local cache
+    // so this instance picks it up immediately.
+    void autoBlockIp(ip, `auto: ${rate.hits} requests/min`, 24).catch(() => {});
+    cache._hhBlocked = undefined;
+    return deny(403, "Forbidden");
+  }
+  if (rate.limited) {
+    return deny(429, "Too many requests", Math.ceil(RATE_LIMIT.windowMs / 1000));
+  }
+
   return NextResponse.next();
 }
 

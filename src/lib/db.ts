@@ -499,37 +499,83 @@ const APP_PATHS = new Set(["/", "/map", "/add", "/profile"]);
 
 // ---------- IP blocklist (scraper / bot defence) ----------
 
-type BlockedIpDoc = { _id: string; note: string; at: Date };
+type BlockedIpDoc = {
+  _id: string;
+  note: string;
+  at: Date;
+  /** Set by the rate limiter rather than by hand. */
+  auto?: boolean;
+  /** Auto-blocks lapse; a manual block has no expiry. */
+  until?: Date | null;
+};
 
 async function blockedIpsCol(): Promise<Collection<BlockedIpDoc>> {
   return (await getDb()).collection<BlockedIpDoc>("blocked_ips");
 }
 
-export type BlockedIp = { ip: string; note: string; at: string };
-
-export async function listBlockedIps(): Promise<BlockedIp[]> {
-  const docs = await (await blockedIpsCol()).find({}).sort({ at: -1 }).toArray();
-  return docs.map((d) => ({ ip: d._id, note: d.note, at: d.at.toISOString() }));
+/** Matches blocks that are still in force (manual, or an auto-block yet to lapse). */
+function activeBlockFilter() {
+  return {
+    $or: [{ until: null }, { until: { $exists: false } }, { until: { $gt: new Date() } }],
+  };
 }
 
-/** Blocks an IP and purges the events it already recorded. */
+export type BlockedIp = {
+  ip: string;
+  note: string;
+  at: string;
+  auto: boolean;
+  until: string | null;
+};
+
+export async function listBlockedIps(): Promise<BlockedIp[]> {
+  const docs = await (await blockedIpsCol())
+    .find(activeBlockFilter())
+    .sort({ at: -1 })
+    .toArray();
+  return docs.map((d) => ({
+    ip: d._id,
+    note: d.note,
+    at: d.at.toISOString(),
+    auto: !!d.auto,
+    until: d.until ? d.until.toISOString() : null,
+  }));
+}
+
+/** Blocks an IP for good and purges the events it already recorded. */
 export async function blockIp(ip: string, note: string): Promise<number> {
   await (await blockedIpsCol()).updateOne(
     { _id: ip },
-    { $set: { note, at: new Date() } },
+    { $set: { note, at: new Date(), auto: false, until: null } },
     { upsert: true }
   );
   const r = await (await eventsCol()).deleteMany({ ip });
   return r.deletedCount;
 }
 
+/**
+ * Temporary block raised by the rate limiter. Never downgrades an existing
+ * manual block, and never extends an auto-block that is already running.
+ */
+export async function autoBlockIp(ip: string, note: string, hours = 24): Promise<void> {
+  const until = new Date(Date.now() + hours * 3600_000);
+  await (await blockedIpsCol()).updateOne(
+    { _id: ip, ...activeBlockFilter() },
+    { $setOnInsert: { note, at: new Date(), auto: true, until } },
+    { upsert: true }
+  );
+}
+
 export async function unblockIp(ip: string): Promise<void> {
   await (await blockedIpsCol()).deleteOne({ _id: ip });
 }
 
-/** Just the addresses — used by the proxy on every request (cached there). */
+/** Just the addresses in force — used by the proxy on every request (cached there). */
 export async function blockedIpList(): Promise<string[]> {
-  const docs = await (await blockedIpsCol()).find({}).project({ _id: 1 }).toArray();
+  const docs = await (await blockedIpsCol())
+    .find(activeBlockFilter())
+    .project({ _id: 1 })
+    .toArray();
   return docs.map((d) => d._id as string);
 }
 

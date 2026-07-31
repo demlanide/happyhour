@@ -1,3 +1,4 @@
+import { RATE_LIMIT } from "@/lib/bot-defence";
 import { listBlockedIps, topIps } from "@/lib/db";
 import { deviceOf, fmtWhen } from "../format";
 import BlockButton from "./BlockButton";
@@ -17,6 +18,25 @@ export default async function TrafficPage() {
 
   return (
     <div className="mt-6 space-y-8">
+      <section className="rounded-[20px] bg-card p-4 shadow-[0_1px_3px_rgba(31,33,36,0.05)]">
+        <h2 className="font-serif text-[15px] font-bold">Automatic defences · always on</h2>
+        <ul className="mt-2 space-y-1 text-[13px] text-ink-soft">
+          <li>
+            · Scraper toolkits and SEO harvesters (Ahrefs, Semrush, Bytespider, python-requests,
+            curl…) get a flat <b className="text-ink">403</b>.
+          </li>
+          <li>
+            · Any IP over <b className="text-ink">{RATE_LIMIT.maxHits} requests/minute</b> gets a{" "}
+            <b className="text-ink">429</b>; after {RATE_LIMIT.strikes} strikes it is auto-blocked
+            for 24h.
+          </li>
+          <li>
+            · Googlebot, Bingbot and link-preview bots are never throttled — organic traffic comes
+            first.
+          </li>
+        </ul>
+      </section>
+
       <section>
         <h2 className="font-serif text-xl font-bold">Traffic by IP · last 24h</h2>
         <p className="mt-1 text-[13px] text-ink-soft">
@@ -99,9 +119,15 @@ export default async function TrafficPage() {
               >
                 <span className="min-w-0">
                   <span className="font-mono text-[13px]">{b.ip}</span>
+                  {b.auto && (
+                    <span className="ml-2 rounded-full bg-ending/10 px-2 py-0.5 text-[10px] font-bold text-ending">
+                      auto
+                    </span>
+                  )}
                   <span className="ml-2 text-[12px] text-ink-soft">
                     {b.note && `${b.note} · `}
                     blocked {fmtWhen(b.at)}
+                    {b.until && ` · expires ${fmtWhen(b.until)}`}
                   </span>
                 </span>
                 <BlockButton ip={b.ip} blocked />
