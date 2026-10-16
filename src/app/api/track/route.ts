@@ -23,9 +23,28 @@ function geoFromHeaders(req: NextRequest): string | null {
   const region =
     h.get("x-vercel-ip-country-region") ?? h.get("x-geo-region") ?? "";
   const country = h.get("x-vercel-ip-country") ?? h.get("cf-ipcountry") ?? "";
-  if (!city && !region && !country) return null;
+  // Off Vercel (self-hosted behind Traefik) nobody sets those headers, so the IP itself is
+  // placed in-process with geoip-lite's bundled GeoLite2 tables — no service called.
+  if (!city && !region && !country) return geoFromIp(ipFromHeaders(req));
   const tail = (region || country).trim();
   return (city ? (tail ? `${city}, ${tail}` : city) : tail).slice(0, 80) || null;
+}
+
+// geoip-lite reads ~110 MB of tables into memory on first use, so it is required lazily and
+// only when a request actually needs it. Same "City, REGION" shape as the header path.
+function geoFromIp(ip: string | null): string | null {
+  if (!ip) return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const geoip = require("geoip-lite") as typeof import("geoip-lite");
+    const g = geoip.lookup(ip);
+    if (!g) return null;
+    const tail = (g.region || g.country || "").trim();
+    const city = (g.city || "").trim();
+    return (city ? (tail ? `${city}, ${tail}` : city) : tail).slice(0, 80) || null;
+  } catch {
+    return null;
+  }
 }
 
 type WireEvent = {
