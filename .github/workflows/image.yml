@@ -22,7 +22,7 @@ jobs:
           context: .
           push: true
           tags: |
-            ghcr.io/demlanide/happyhouratest
+            ghcr.io/demlanide/happyhour:latest
             ghcr.io/demlanide/happyhour:${{ github.sha }}
           build-args: |
             NEXT_PUBLIC_SITE_URL=https://happyeverhour.com
